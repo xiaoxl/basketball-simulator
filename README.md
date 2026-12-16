@@ -1,0 +1,25 @@
+# CourtCraft — 5v5 Half-Court Basketball Tactical Simulator
+
+A fast, pure-frontend web application for designing, teaching, and simulating 5v5 half-court basketball plays.
+
+## Features
+
+- **Multi-Standard Court Geometry**: Switch seamlessly between **FIBA**, **NBA**, **NCAA**, **High School (NFHS)**, **FIBA 3x3**, or **Custom** dimensions, with accurate 3-point arcs, corner distances, and paint sizes (Meters & Feet supported).
+- **Direct Mouse & Touch Controls**: Powered by Pointer Events — drag any player directly on the court, click to assign offensive tasks or defensive matchups, and sketch run routes, screens, or scripted passes.
+- **Scripted → Read & React Engine**: Players execute your drawn opening routes and screens first, then seamlessly transition into autonomous Read & React basketball (attacking gaps, rolling/popping, kicking out to open shooters, and taking shots based on openness & skill).
+- **Defensive Schemes & Screen Coverages**: Test plays against **Man-to-Man** (with **Drop**, **Switch**, **Fight Over**, **Go Under**, and **Hard Hedge** screen coverages), **2-3 Zone**, **3-2 Zone**, and **Box-and-1**.
+- **Built-in Playbook & Coaching Mode**: Includes classic presets (Spread PnR, Horns, 5-Out Motion, 2-3 Zone Buster, Blank Sandbox), step-by-step coaching notes, single-step playback, and JSON import/export.
+
+## Quick Start
+
+```bash
+npm install
+npm run dev
+```
+
+## Tech Stack
+
+- **React 19 + TypeScript + Vite**
+- **HTML5 Canvas 2D** (60fps HiDPI court & animation renderer)
+- **Zustand** (state management)
+- **Tailwind CSS v4**
