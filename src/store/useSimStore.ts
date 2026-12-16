@@ -6,9 +6,11 @@ import {
   InteractionTool,
   OffenseTask,
   PlayerConfig,
+  PlayStep,
   ScreenDefense,
   SimMode,
   SimWorld,
+  StepPlayerAction,
   UnitSystem,
   Vec2,
 } from '../types/basketball';
@@ -19,13 +21,31 @@ import {
   scalePosBetweenCourts,
 } from '../data/courtSpecs';
 import { PLAY_PRESETS } from '../data/playPresets';
-import { createInitialWorld, stepWorld } from '../engine/simulation';
+import {
+  createInitialWorld,
+  getStepStartSnapshot,
+  stepWorld,
+} from '../engine/simulation';
 
 function clonePlayers(players: PlayerConfig[]): PlayerConfig[] {
   return players.map((p) => ({
     ...p,
     startPos: { ...p.startPos },
-    route: p.route.map((pt) => ({ ...pt })),
+  }));
+}
+
+function cloneSteps(steps: PlayStep[]): PlayStep[] {
+  return steps.map((s) => ({
+    ...s,
+    actions: Object.fromEntries(
+      Object.entries(s.actions).map(([pid, act]) => [
+        pid,
+        {
+          ...act,
+          route: act.route.map((pt) => ({ ...pt })),
+        },
+      ])
+    ),
   }));
 }
 
@@ -35,10 +55,10 @@ interface SimStore {
   unit: UnitSystem;
 
   activePresetId: string;
-  teachingSteps: string[];
-  activeTeachingStep: number;
-
   players: PlayerConfig[];
+  steps: PlayStep[];
+  activeStepIndex: number;
+
   ballHolderId: string;
   defenseScheme: DefenseScheme;
   screenDefense: ScreenDefense;
@@ -57,35 +77,43 @@ interface SimStore {
   showTrails: boolean;
   showGrid: boolean;
 
-  // Actions
+  // Court & Preset
   setCourtStandard: (id: CourtStandardId) => void;
   updateCustomCourt: (partial: Partial<CourtSpec>) => void;
   setScaleOnCourtSwitch: (v: boolean) => void;
   setUnit: (u: UnitSystem) => void;
-
   loadPreset: (presetId: string) => void;
-  setActiveTeachingStep: (idx: number) => void;
 
+  // Multi-Step Timeline
+  selectStep: (index: number) => void;
+  addStep: () => void;
+  deleteStep: (index: number) => void;
+  updateStepMeta: (index: number, patch: { name?: string; note?: string }) => void;
+
+  // Interaction & Player Config
   setTool: (tool: InteractionTool) => void;
   selectPlayer: (id: string | null) => void;
-
-  movePlayerStartPos: (id: string, pos: Vec2) => void;
+  movePlayerInActiveStep: (id: string, pos: Vec2) => void;
   updatePlayer: (id: string, patch: Partial<PlayerConfig>) => void;
   setPlayerTask: (id: string, task: OffenseTask) => void;
-  setPlayerRoute: (id: string, route: Vec2[], endsWithScreen: boolean) => void;
-  setPlayerPass: (fromId: string, toId: string | undefined) => void;
-  clearPlayerRoute: (id: string) => void;
-  clearAllRoutes: () => void;
+
+  // Active Step Player Actions
+  setStepPlayerRoute: (id: string, route: Vec2[], endsWithScreen: boolean) => void;
+  setStepPlayerPass: (fromId: string, toId: string | undefined) => void;
+  setStepPlayerDelay: (id: string, delay: number) => void;
+  clearStepPlayerAction: (id: string) => void;
+  clearActiveStepActions: () => void;
   setBallHolder: (id: string) => void;
 
+  // Tactics & Sim Controls
   setDefenseScheme: (s: DefenseScheme) => void;
   setScreenDefense: (s: ScreenDefense) => void;
   setSimMode: (m: SimMode) => void;
 
-  play: () => void;
+  play: (fromStepZero?: boolean) => void;
   pause: () => void;
   togglePlay: () => void;
-  resetSim: () => void;
+  resetSim: (toStepZero?: boolean) => void;
   stepSim: (dt: number) => void;
   setPlaybackSpeed: (speed: number) => void;
 
@@ -100,6 +128,7 @@ interface SimStore {
 const defaultPreset = PLAY_PRESETS[0];
 const defaultCourt = COURT_SPECS.FIBA;
 const defaultPlayers = clonePlayers(defaultPreset.players);
+const defaultSteps = cloneSteps(defaultPreset.steps);
 
 export const useSimStore = create<SimStore>((set, get) => ({
   court: defaultCourt,
@@ -107,21 +136,21 @@ export const useSimStore = create<SimStore>((set, get) => ({
   unit: 'm',
 
   activePresetId: defaultPreset.id,
-  teachingSteps: defaultPreset.teachingSteps,
-  activeTeachingStep: 0,
-
   players: defaultPlayers,
+  steps: defaultSteps,
+  activeStepIndex: 0,
+
   ballHolderId: defaultPreset.ballHolderId,
   defenseScheme: defaultPreset.defenseScheme,
   screenDefense: defaultPreset.screenDefense,
   simMode: 'script_then_react',
 
   tool: 'select',
-  selectedPlayerId: 'o1',
+  selectedPlayerId: 'o2',
 
   isPlaying: false,
   playbackSpeed: 1,
-  world: createInitialWorld(defaultPlayers, defaultPreset.ballHolderId, defaultCourt),
+  world: createInitialWorld(defaultPlayers, defaultSteps, defaultPreset.ballHolderId, defaultCourt, 0),
 
   showRoutes: true,
   showDefenseLinks: false,
@@ -131,20 +160,25 @@ export const useSimStore = create<SimStore>((set, get) => ({
 
   setCourtStandard: (id) => {
     const state = get();
-    const nextCourt =
-      id === 'CUSTOM' ? createCustomCourtSpec() : COURT_SPECS[id];
+    const nextCourt = id === 'CUSTOM' ? createCustomCourtSpec() : COURT_SPECS[id];
+    const transform = (pt: Vec2) =>
+      state.scaleOnCourtSwitch
+        ? scalePosBetweenCourts(pt, state.court, nextCourt)
+        : clampToCourt(pt, nextCourt);
 
-    const updatedPlayers = state.players.map((p) => {
-      const transform = (pt: Vec2) =>
-        state.scaleOnCourtSwitch
-          ? scalePosBetweenCourts(pt, state.court, nextCourt)
-          : clampToCourt(pt, nextCourt);
-      return {
-        ...p,
-        startPos: transform(p.startPos),
-        route: p.route.map(transform),
-      };
-    });
+    const updatedPlayers = state.players.map((p) => ({
+      ...p,
+      startPos: transform(p.startPos),
+    }));
+    const updatedSteps = state.steps.map((s) => ({
+      ...s,
+      actions: Object.fromEntries(
+        Object.entries(s.actions).map(([pid, act]) => [
+          pid,
+          { ...act, route: act.route.map(transform) },
+        ])
+      ),
+    }));
 
     const nextUnit: UnitSystem = id === 'NBA' || id === 'NCAA' || id === 'NFHS' ? 'ft' : 'm';
 
@@ -152,8 +186,15 @@ export const useSimStore = create<SimStore>((set, get) => ({
       court: nextCourt,
       unit: nextUnit,
       players: updatedPlayers,
+      steps: updatedSteps,
       isPlaying: false,
-      world: createInitialWorld(updatedPlayers, state.ballHolderId, nextCourt),
+      world: createInitialWorld(
+        updatedPlayers,
+        updatedSteps,
+        state.ballHolderId,
+        nextCourt,
+        state.activeStepIndex
+      ),
     });
   },
 
@@ -169,13 +210,28 @@ export const useSimStore = create<SimStore>((set, get) => ({
     const updatedPlayers = state.players.map((p) => ({
       ...p,
       startPos: clampToCourt(p.startPos, nextCourt),
-      route: p.route.map((pt) => clampToCourt(pt, nextCourt)),
+    }));
+    const updatedSteps = state.steps.map((s) => ({
+      ...s,
+      actions: Object.fromEntries(
+        Object.entries(s.actions).map(([pid, act]) => [
+          pid,
+          { ...act, route: act.route.map((pt) => clampToCourt(pt, nextCourt)) },
+        ])
+      ),
     }));
     set({
       court: nextCourt,
       players: updatedPlayers,
+      steps: updatedSteps,
       isPlaying: false,
-      world: createInitialWorld(updatedPlayers, state.ballHolderId, nextCourt),
+      world: createInitialWorld(
+        updatedPlayers,
+        updatedSteps,
+        state.ballHolderId,
+        nextCourt,
+        state.activeStepIndex
+      ),
     });
   },
 
@@ -189,47 +245,163 @@ export const useSimStore = create<SimStore>((set, get) => ({
     const nextPlayers = clonePlayers(preset.players).map((p) => ({
       ...p,
       startPos: clampToCourt(p.startPos, state.court),
-      route: p.route.map((pt) => clampToCourt(pt, state.court)),
+    }));
+    const nextSteps = cloneSteps(preset.steps).map((s) => ({
+      ...s,
+      actions: Object.fromEntries(
+        Object.entries(s.actions).map(([pid, act]) => [
+          pid,
+          { ...act, route: act.route.map((pt) => clampToCourt(pt, state.court)) },
+        ])
+      ),
     }));
     set({
       activePresetId: preset.id,
-      teachingSteps: preset.teachingSteps,
-      activeTeachingStep: 0,
       players: nextPlayers,
+      steps: nextSteps,
+      activeStepIndex: 0,
       ballHolderId: preset.ballHolderId,
       defenseScheme: preset.defenseScheme,
       screenDefense: preset.screenDefense,
       isPlaying: false,
       selectedPlayerId: preset.ballHolderId,
-      world: createInitialWorld(nextPlayers, preset.ballHolderId, state.court),
+      world: createInitialWorld(nextPlayers, nextSteps, preset.ballHolderId, state.court, 0),
     });
   },
 
-  setActiveTeachingStep: (idx) => set({ activeTeachingStep: idx }),
+  selectStep: (index) => {
+    const state = get();
+    const clamped = Math.max(0, Math.min(index, state.steps.length - 1));
+    set({
+      activeStepIndex: clamped,
+      isPlaying: false,
+      world: createInitialWorld(
+        state.players,
+        state.steps,
+        state.ballHolderId,
+        state.court,
+        clamped
+      ),
+    });
+  },
+
+  addStep: () => {
+    const state = get();
+    const nextNum = state.steps.length + 1;
+    const newStep: PlayStep = {
+      id: `step-${Date.now()}`,
+      name: `${nextNum}. Next Action`,
+      note: `Step ${nextNum}: Sketch the next screen, cut, dribble, or pass from the updated positions.`,
+      actions: {},
+    };
+    const nextSteps = [...state.steps, newStep];
+    const nextIdx = nextSteps.length - 1;
+    set({
+      steps: nextSteps,
+      activeStepIndex: nextIdx,
+      isPlaying: false,
+      world: createInitialWorld(
+        state.players,
+        nextSteps,
+        state.ballHolderId,
+        state.court,
+        nextIdx
+      ),
+    });
+  },
+
+  deleteStep: (index) => {
+    const state = get();
+    if (state.steps.length <= 1) return;
+    const nextSteps = state.steps.filter((_, i) => i !== index);
+    const nextIdx = Math.min(state.activeStepIndex, nextSteps.length - 1);
+    set({
+      steps: nextSteps,
+      activeStepIndex: nextIdx,
+      isPlaying: false,
+      world: createInitialWorld(
+        state.players,
+        nextSteps,
+        state.ballHolderId,
+        state.court,
+        nextIdx
+      ),
+    });
+  },
+
+  updateStepMeta: (index, patch) => {
+    const state = get();
+    const nextSteps = state.steps.map((s, i) => (i === index ? { ...s, ...patch } : s));
+    set({ steps: nextSteps });
+  },
 
   setTool: (tool) => set({ tool }),
   selectPlayer: (id) => set({ selectedPlayerId: id }),
 
-  movePlayerStartPos: (id, rawPos) => {
+  movePlayerInActiveStep: (id, rawPos) => {
     const state = get();
     const clamped = clampToCourt(rawPos, state.court);
-    const nextPlayers = state.players.map((p) => {
-      if (p.id !== id) return p;
-      const dx = clamped.x - p.startPos.x;
-      const dy = clamped.y - p.startPos.y;
-      const shiftedRoute =
-        p.route.length > 0
-          ? p.route.map((pt, i) =>
-              i === 0 ? clamped : clampToCourt({ x: pt.x + dx, y: pt.y + dy }, state.court)
-            )
-          : [];
-      return { ...p, startPos: clamped, route: shiftedRoute };
-    });
 
+    if (state.activeStepIndex === 0) {
+      // In Step 1, dragging repositions the player's starting formation
+      const prevPlayer = state.players.find((p) => p.id === id);
+      const dx = prevPlayer ? clamped.x - prevPlayer.startPos.x : 0;
+      const dy = prevPlayer ? clamped.y - prevPlayer.startPos.y : 0;
+
+      const nextPlayers = state.players.map((p) =>
+        p.id === id ? { ...p, startPos: clamped } : p
+      );
+      const nextSteps = state.steps.map((s, idx) => {
+        if (idx !== 0) return s;
+        const act = s.actions[id];
+        if (!act || act.route.length < 2) return s;
+        const shifted = act.route.map((pt, i) =>
+          i === 0 ? clamped : clampToCourt({ x: pt.x + dx, y: pt.y + dy }, state.court)
+        );
+        return {
+          ...s,
+          actions: { ...s.actions, [id]: { ...act, route: shifted } },
+        };
+      });
+
+      set({
+        players: nextPlayers,
+        steps: nextSteps,
+        isPlaying: false,
+        world: createInitialWorld(nextPlayers, nextSteps, state.ballHolderId, state.court, 0),
+      });
+      return;
+    }
+
+    // In Step 2+, dragging a player creates/updates a direct route to the dropped target!
+    const snap = getStepStartSnapshot(
+      state.players,
+      state.steps,
+      state.ballHolderId,
+      state.activeStepIndex,
+      state.court
+    );
+    const startPt = snap.positions[id] ?? clamped;
+    const existing = state.steps[state.activeStepIndex]?.actions[id];
+    const nextAction: StepPlayerAction = {
+      ...existing,
+      route: [startPt, clamped],
+    };
+    const nextSteps = state.steps.map((s, idx) =>
+      idx === state.activeStepIndex
+        ? { ...s, actions: { ...s.actions, [id]: nextAction } }
+        : s
+    );
     set({
-      players: nextPlayers,
+      steps: nextSteps,
       isPlaying: false,
-      world: createInitialWorld(nextPlayers, state.ballHolderId, state.court),
+      world: createInitialWorld(
+        state.players,
+        nextSteps,
+        state.ballHolderId,
+        state.court,
+        state.activeStepIndex
+      ),
     });
   },
 
@@ -240,7 +412,13 @@ export const useSimStore = create<SimStore>((set, get) => ({
       players: nextPlayers,
       world: state.isPlaying
         ? state.world
-        : createInitialWorld(nextPlayers, state.ballHolderId, state.court),
+        : createInitialWorld(
+            nextPlayers,
+            state.steps,
+            state.ballHolderId,
+            state.court,
+            state.activeStepIndex
+          ),
     });
   },
 
@@ -248,56 +426,77 @@ export const useSimStore = create<SimStore>((set, get) => ({
     get().updatePlayer(id, { offenseTask: task });
   },
 
-  setPlayerRoute: (id, route, endsWithScreen) => {
+  setStepPlayerRoute: (id, route, endsWithScreen) => {
     const state = get();
-    const nextPlayers = state.players.map((p) =>
-      p.id === id ? { ...p, route, endsWithScreen } : p
+    const idx = state.activeStepIndex;
+    const prev = state.steps[idx]?.actions[id];
+    const nextAction: StepPlayerAction = {
+      ...prev,
+      route,
+      endsWithScreen,
+    };
+    const nextSteps = state.steps.map((s, i) =>
+      i === idx ? { ...s, actions: { ...s.actions, [id]: nextAction } } : s
     );
     set({
-      players: nextPlayers,
+      steps: nextSteps,
       isPlaying: false,
-      world: createInitialWorld(nextPlayers, state.ballHolderId, state.court),
+      world: createInitialWorld(state.players, nextSteps, state.ballHolderId, state.court, idx),
     });
   },
 
-  setPlayerPass: (fromId, toId) => {
+  setStepPlayerPass: (fromId, toId) => {
     const state = get();
-    const nextPlayers = state.players.map((p) =>
-      p.id === fromId ? { ...p, scriptedPassToId: toId } : p
+    const idx = state.activeStepIndex;
+    const prev = state.steps[idx]?.actions[fromId] ?? { route: [] };
+    const nextAction: StepPlayerAction = {
+      ...prev,
+      passToId: toId,
+    };
+    const nextSteps = state.steps.map((s, i) =>
+      i === idx ? { ...s, actions: { ...s.actions, [fromId]: nextAction } } : s
     );
     set({
-      players: nextPlayers,
+      steps: nextSteps,
       isPlaying: false,
-      world: createInitialWorld(nextPlayers, state.ballHolderId, state.court),
+      world: createInitialWorld(state.players, nextSteps, state.ballHolderId, state.court, idx),
     });
   },
 
-  clearPlayerRoute: (id) => {
+  setStepPlayerDelay: (id, delay) => {
     const state = get();
-    const nextPlayers = state.players.map((p) =>
-      p.id === id
-        ? { ...p, route: [], endsWithScreen: false, scriptedPassToId: undefined }
-        : p
+    const idx = state.activeStepIndex;
+    const prev = state.steps[idx]?.actions[id] ?? { route: [] };
+    const nextSteps = state.steps.map((s, i) =>
+      i === idx ? { ...s, actions: { ...s.actions, [id]: { ...prev, delay } } } : s
     );
+    set({ steps: nextSteps });
+  },
+
+  clearStepPlayerAction: (id) => {
+    const state = get();
+    const idx = state.activeStepIndex;
+    const nextSteps = state.steps.map((s, i) => {
+      if (i !== idx) return s;
+      const copy = { ...s.actions };
+      delete copy[id];
+      return { ...s, actions: copy };
+    });
     set({
-      players: nextPlayers,
+      steps: nextSteps,
       isPlaying: false,
-      world: createInitialWorld(nextPlayers, state.ballHolderId, state.court),
+      world: createInitialWorld(state.players, nextSteps, state.ballHolderId, state.court, idx),
     });
   },
 
-  clearAllRoutes: () => {
+  clearActiveStepActions: () => {
     const state = get();
-    const nextPlayers = state.players.map((p) => ({
-      ...p,
-      route: [],
-      endsWithScreen: false,
-      scriptedPassToId: undefined,
-    }));
+    const idx = state.activeStepIndex;
+    const nextSteps = state.steps.map((s, i) => (i === idx ? { ...s, actions: {} } : s));
     set({
-      players: nextPlayers,
+      steps: nextSteps,
       isPlaying: false,
-      world: createInitialWorld(nextPlayers, state.ballHolderId, state.court),
+      world: createInitialWorld(state.players, nextSteps, state.ballHolderId, state.court, idx),
     });
   },
 
@@ -306,7 +505,13 @@ export const useSimStore = create<SimStore>((set, get) => ({
     set({
       ballHolderId: id,
       isPlaying: false,
-      world: createInitialWorld(state.players, id, state.court),
+      world: createInitialWorld(
+        state.players,
+        state.steps,
+        id,
+        state.court,
+        state.activeStepIndex
+      ),
     });
   },
 
@@ -315,18 +520,32 @@ export const useSimStore = create<SimStore>((set, get) => ({
     set({
       defenseScheme: s,
       isPlaying: false,
-      world: createInitialWorld(state.players, state.ballHolderId, state.court),
+      world: createInitialWorld(
+        state.players,
+        state.steps,
+        state.ballHolderId,
+        state.court,
+        state.activeStepIndex
+      ),
     });
   },
 
   setScreenDefense: (s) => set({ screenDefense: s }),
   setSimMode: (m) => set({ simMode: m }),
 
-  play: () => {
+  play: (fromStepZero = false) => {
     const state = get();
-    if (state.world.phase === 'finished') {
+    if (fromStepZero || state.world.phase === 'finished') {
+      const startIdx = fromStepZero ? 0 : state.activeStepIndex;
       set({
-        world: createInitialWorld(state.players, state.ballHolderId, state.court),
+        activeStepIndex: startIdx,
+        world: createInitialWorld(
+          state.players,
+          state.steps,
+          state.ballHolderId,
+          state.court,
+          startIdx
+        ),
         isPlaying: true,
       });
     } else {
@@ -341,15 +560,23 @@ export const useSimStore = create<SimStore>((set, get) => ({
     if (state.isPlaying) {
       state.pause();
     } else {
-      state.play();
+      state.play(false);
     }
   },
 
-  resetSim: () => {
+  resetSim: (toStepZero = false) => {
     const state = get();
+    const targetIdx = toStepZero ? 0 : state.activeStepIndex;
     set({
+      activeStepIndex: targetIdx,
       isPlaying: false,
-      world: createInitialWorld(state.players, state.ballHolderId, state.court),
+      world: createInitialWorld(
+        state.players,
+        state.steps,
+        state.ballHolderId,
+        state.court,
+        targetIdx
+      ),
     });
   },
 
@@ -359,6 +586,7 @@ export const useSimStore = create<SimStore>((set, get) => ({
     stepWorld(
       world,
       state.players,
+      state.steps,
       state.court,
       state.defenseScheme,
       state.screenDefense,
@@ -367,6 +595,8 @@ export const useSimStore = create<SimStore>((set, get) => ({
     );
     set({
       world: { ...world },
+      activeStepIndex:
+        world.phase === 'scripted' ? world.currentStepIndex : state.activeStepIndex,
       isPlaying: world.phase === 'finished' ? false : state.isPlaying,
     });
   },
@@ -384,6 +614,7 @@ export const useSimStore = create<SimStore>((set, get) => ({
         screenDefense: s.screenDefense,
         ballHolderId: s.ballHolderId,
         players: s.players,
+        steps: s.steps,
       },
       null,
       2
@@ -398,15 +629,20 @@ export const useSimStore = create<SimStore>((set, get) => ({
       }
       const nextCourt: CourtSpec = parsed.court ?? get().court;
       const nextPlayers: PlayerConfig[] = parsed.players;
+      const nextSteps: PlayStep[] = Array.isArray(parsed.steps) && parsed.steps.length > 0
+        ? parsed.steps
+        : [{ id: 'step-1', name: '1. Action', note: '', actions: {} }];
       const nextBall = parsed.ballHolderId ?? 'o1';
       set({
         court: nextCourt,
         players: nextPlayers,
+        steps: nextSteps,
+        activeStepIndex: 0,
         ballHolderId: nextBall,
         defenseScheme: parsed.defenseScheme ?? 'man_to_man',
         screenDefense: parsed.screenDefense ?? 'drop',
         isPlaying: false,
-        world: createInitialWorld(nextPlayers, nextBall, nextCourt),
+        world: createInitialWorld(nextPlayers, nextSteps, nextBall, nextCourt, 0),
       });
       return true;
     } catch {

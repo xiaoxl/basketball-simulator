@@ -2,6 +2,7 @@ import {
   CourtSpec,
   PlayerConfig,
   PlayerRuntime,
+  PlayStep,
   SimWorld,
   UnitSystem,
   Vec2,
@@ -28,6 +29,8 @@ export interface RenderOptions {
   court: CourtSpec;
   world: SimWorld;
   configs: PlayerConfig[];
+  steps: PlayStep[];
+  activeStepIndex: number;
   selectedPlayerId: string | null;
   hoveredPlayerId: string | null;
   draftRoute: Vec2[] | null;
@@ -320,68 +323,156 @@ function drawCourtSurface(
   ctx.restore();
 }
 
-function drawRoutes(
+function drawWavyPath(
+  ctx: CanvasRenderingContext2D,
+  pts: { x: number; y: number }[],
+  amplitude = 3.2,
+  wavelength = 12
+) {
+  if (pts.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  let phase = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const segLen = Math.hypot(dx, dy);
+    if (segLen < 1) continue;
+    const steps = Math.max(2, Math.ceil(segLen / 3));
+    const nx = -dy / segLen;
+    const ny = dx / segLen;
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps;
+      const d = t * segLen;
+      const offset = Math.sin(((phase + d) / wavelength) * Math.PI * 2) * amplitude;
+      const px = a.x + dx * t + nx * offset;
+      const py = a.y + dy * t + ny * offset;
+      ctx.lineTo(px, py);
+    }
+    phase += segLen;
+  }
+  ctx.stroke();
+}
+
+function drawStepRoutes(
   ctx: CanvasRenderingContext2D,
   tf: CourtTransform,
   configs: PlayerConfig[],
+  steps: PlayStep[],
+  activeStepIndex: number,
   world: SimWorld,
   selectedPlayerId: string | null,
   isSimRunning: boolean
 ) {
   const playerMap = new Map(world.players.map((p) => [p.id, p]));
+  const displayIdx = isSimRunning ? world.currentStepIndex : activeStepIndex;
+
+  // 1. Faint ghost of previous step's routes for continuity
+  if (displayIdx > 0 && !isSimRunning) {
+    const prevStep = steps[displayIdx - 1];
+    if (prevStep) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 4]);
+      for (const action of Object.values(prevStep.actions)) {
+        if (action.route.length >= 2) {
+          ctx.beginPath();
+          const p0 = courtToScreen(action.route[0], tf);
+          ctx.moveTo(p0.x, p0.y);
+          for (let i = 1; i < action.route.length; i++) {
+            const pt = courtToScreen(action.route[i], tf);
+            ctx.lineTo(pt.x, pt.y);
+          }
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  // 2. Active step's routes & passes
+  const step = steps[displayIdx];
+  if (!step) return;
 
   for (const cfg of configs) {
+    const action = step.actions[cfg.id];
+    if (!action) continue;
     const rt = playerMap.get(cfg.id);
     if (!rt) continue;
-    const isSelected = cfg.id === selectedPlayerId;
-    const alpha = isSimRunning ? 0.35 : isSelected ? 0.95 : 0.68;
 
-    // Drawn run/screen route
-    if (cfg.route.length >= 2) {
+    const isSelected = cfg.id === selectedPlayerId;
+    const alpha = isSimRunning ? 0.38 : isSelected ? 0.96 : 0.72;
+
+    if (action.route.length >= 2) {
       const color =
         cfg.team === 'offense'
           ? `rgba(251, 191, 36, ${alpha})`
           : `rgba(56, 189, 248, ${alpha})`;
 
+      const screenPts = action.route.map((pt) => courtToScreen(pt, tf));
       ctx.save();
       ctx.strokeStyle = color;
       ctx.lineWidth = isSelected ? 3.2 : 2.3;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      const p0 = courtToScreen(cfg.route[0], tf);
-      ctx.moveTo(p0.x, p0.y);
-      for (let i = 1; i < cfg.route.length; i++) {
-        const pt = courtToScreen(cfg.route[i], tf);
-        ctx.lineTo(pt.x, pt.y);
-      }
-      ctx.stroke();
 
-      const prev = courtToScreen(cfg.route[cfg.route.length - 2], tf);
-      const end = courtToScreen(cfg.route[cfg.route.length - 1], tf);
-      if (cfg.endsWithScreen) {
+      if (rt.hasBall) {
+        drawWavyPath(ctx, screenPts, 3.0, 13);
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(screenPts[0].x, screenPts[0].y);
+        for (let i = 1; i < screenPts.length; i++) {
+          ctx.lineTo(screenPts[i].x, screenPts[i].y);
+        }
+        ctx.stroke();
+      }
+
+      const prev = screenPts[screenPts.length - 2];
+      const end = screenPts[screenPts.length - 1];
+      if (action.endsWithScreen) {
         drawScreenBar(ctx, prev.x, prev.y, end.x, end.y, 18, color);
       } else {
         drawArrowHead(ctx, prev.x, prev.y, end.x, end.y, 10, color);
       }
+
+      // Small delay badge near midpoint if delayed
+      if (action.delay && action.delay > 0 && !isSimRunning) {
+        const mid = screenPts[Math.floor(screenPts.length / 2)];
+        const tag = `+${action.delay.toFixed(1)}s`;
+        ctx.font = '700 9px system-ui, sans-serif';
+        const tw = ctx.measureText(tag).width + 8;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.beginPath();
+        ctx.roundRect(mid.x - tw / 2, mid.y - 8, tw, 14, 4);
+        ctx.fill();
+        ctx.fillStyle = '#fde68a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tag, mid.x, mid.y - 1);
+      }
       ctx.restore();
     }
 
-    // Scripted pass arrow
-    if (cfg.scriptedPassToId) {
-      const targetCfg = configs.find((c) => c.id === cfg.scriptedPassToId);
-      if (targetCfg) {
-        const fromPos = cfg.route.length > 0 ? cfg.route[cfg.route.length - 1] : cfg.startPos;
+    // Scripted pass arrow for this step
+    if (action.passToId) {
+      const targetAction = step.actions[action.passToId];
+      const targetRt = playerMap.get(action.passToId);
+      if (targetRt) {
+        const fromPos =
+          action.route.length >= 2 ? action.route[action.route.length - 1] : rt.pos;
         const toPos =
-          targetCfg.route.length > 0
-            ? targetCfg.route[targetCfg.route.length - 1]
-            : targetCfg.startPos;
+          targetAction?.route && targetAction.route.length >= 2
+            ? targetAction.route[targetAction.route.length - 1]
+            : targetRt.pos;
         const pFrom = courtToScreen(fromPos, tf);
         const pTo = courtToScreen(toPos, tf);
 
         ctx.save();
-        ctx.strokeStyle = `rgba(248, 250, 252, ${alpha * 0.85})`;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = `rgba(248, 250, 252, ${alpha * 0.9})`;
+        ctx.lineWidth = 2.1;
         ctx.setLineDash([6, 5]);
         ctx.beginPath();
         ctx.moveTo(pFrom.x, pFrom.y);
@@ -670,10 +761,12 @@ export function renderCourtFrame(
     drawDefenseLinks(ctx, tf, options.world.players);
   }
   if (options.showRoutes) {
-    drawRoutes(
+    drawStepRoutes(
       ctx,
       tf,
       options.configs,
+      options.steps,
+      options.activeStepIndex,
       options.world,
       options.selectedPlayerId,
       options.isSimRunning

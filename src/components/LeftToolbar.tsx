@@ -30,7 +30,7 @@ export const LeftToolbar: React.FC = () => {
   const {
     tool,
     setTool,
-    clearAllRoutes,
+    clearActiveStepActions,
     showRoutes,
     showDefenseLinks,
     showOpenness,
@@ -69,8 +69,8 @@ export const LeftToolbar: React.FC = () => {
         <div className="my-1.5 h-px w-8 bg-slate-800" />
 
         <button
-          onClick={clearAllRoutes}
-          title="Clear all drawn routes & passes"
+          onClick={clearActiveStepActions}
+          title="Clear all routes & passes in the current step"
           className="flex w-12 flex-col items-center gap-0.5 rounded-xl py-2 text-[10px] font-semibold text-rose-400/80 hover:bg-rose-500/15 hover:text-rose-300 transition cursor-pointer"
         >
           <Trash2 className="h-4 w-4" />

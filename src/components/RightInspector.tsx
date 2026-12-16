@@ -6,6 +6,7 @@ import {
   CircleDot,
   Trash2,
   Sliders,
+  Clock,
 } from 'lucide-react';
 import { useSimStore } from '../store/useSimStore';
 import {
@@ -45,29 +46,33 @@ export const RightInspector: React.FC = () => {
   const {
     court,
     players,
+    steps,
+    activeStepIndex,
     selectedPlayerId,
     ballHolderId,
     defenseScheme,
     screenDefense,
     simMode,
-    teachingSteps,
-    activeTeachingStep,
     world,
     selectPlayer,
+    selectStep,
+    updateStepMeta,
     setPlayerTask,
     updatePlayer,
-    setPlayerPass,
-    clearPlayerRoute,
+    setStepPlayerPass,
+    setStepPlayerDelay,
+    clearStepPlayerAction,
     setBallHolder,
     setDefenseScheme,
     setScreenDefense,
     setSimMode,
-    setActiveTeachingStep,
     updateCustomCourt,
   } = useSimStore();
 
   const selected = players.find((p) => p.id === selectedPlayerId) ?? players[0];
   const offensePlayers = players.filter((p) => p.team === 'offense');
+  const activeStep = steps[activeStepIndex];
+  const stepAction = selected && activeStep ? activeStep.actions[selected.id] : undefined;
 
   return (
     <aside className="flex w-76 shrink-0 flex-col border-l border-slate-800 bg-slate-900/95">
@@ -104,7 +109,7 @@ export const RightInspector: React.FC = () => {
           }`}
         >
           <GraduationCap className="h-3.5 w-3.5" />
-          Coach
+          Steps
         </button>
       </div>
 
@@ -150,7 +155,7 @@ export const RightInspector: React.FC = () => {
                   {selected.number})
                 </div>
                 <div className="text-[11px] text-slate-400">
-                  Start: ({selected.startPos.x.toFixed(1)}m, {selected.startPos.y.toFixed(1)}m)
+                  Editing: <span className="text-amber-300">{activeStep?.name}</span>
                 </div>
               </div>
               {selected.team === 'offense' && (
@@ -161,18 +166,98 @@ export const RightInspector: React.FC = () => {
                       ? 'bg-orange-500 text-white'
                       : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
                   }`}
+                  title="Set initial ball handler at Step 1"
                 >
                   <CircleDot className="h-3.5 w-3.5" />
-                  {ballHolderId === selected.id ? 'Has Ball' : 'Give Ball'}
+                  {ballHolderId === selected.id ? 'Start Ball' : 'Give Ball'}
                 </button>
               )}
             </div>
+
+            {/* Current Step Action Controls (Pass + Delay + Clear) */}
+            {selected.team === 'offense' && activeStep && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                    Action in {activeStep.name}
+                  </span>
+                  {stepAction && (
+                    <button
+                      onClick={() => clearStepPlayerAction(selected.id)}
+                      className="flex items-center gap-1 text-[11px] text-rose-400 hover:text-rose-300 cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                <div className="text-[11px] text-slate-300">
+                  Route:{' '}
+                  <strong className="text-slate-100">
+                    {stepAction?.route && stepAction.route.length >= 2
+                      ? `${stepAction.route.length} pts${stepAction.endsWithScreen ? ' · Ends w/ Screen' : ''}`
+                      : 'None (use Route/Screen tool or drag)'}
+                  </strong>
+                </div>
+
+                {/* Scripted pass target in this step */}
+                <div>
+                  <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Pass Target in This Step
+                  </label>
+                  <select
+                    value={stepAction?.passToId ?? ''}
+                    onChange={(e) =>
+                      setStepPlayerPass(selected.id, e.target.value || undefined)
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400"
+                  >
+                    <option value="">No scripted pass</option>
+                    {offensePlayers
+                      .filter((o) => o.id !== selected.id)
+                      .map((o) => (
+                        <option key={o.id} value={o.id}>
+                          Lead pass → {o.position} (#{o.number})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                {/* Start delay in this step */}
+                <div>
+                  <div className="flex items-center justify-between text-[11px] mb-0.5">
+                    <span className="flex items-center gap-1 text-slate-400">
+                      <Clock className="h-3 w-3" />
+                      Start Delay
+                    </span>
+                    <span className="font-mono text-amber-300">
+                      {(stepAction?.delay ?? 0).toFixed(2)}s
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={2.0}
+                    step={0.05}
+                    value={stepAction?.delay ?? 0}
+                    onChange={(e) =>
+                      setStepPlayerDelay(selected.id, parseFloat(e.target.value))
+                    }
+                    className="w-full accent-amber-400"
+                  />
+                  <div className="text-[10px] text-slate-500">
+                    Delay cutting/dribbling so a teammate can set their screen first.
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Role / Task Assignment */}
             {selected.team === 'offense' ? (
               <div>
                 <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Offensive Task (After Route / Freestyle)
+                  Read & React Role (After Steps Finish)
                 </label>
                 <div className="space-y-1">
                   {OFFENSE_TASKS.map((t) => {
@@ -181,7 +266,7 @@ export const RightInspector: React.FC = () => {
                       <button
                         key={t.id}
                         onClick={() => setPlayerTask(selected.id, t.id)}
-                        className={`w-full rounded-lg border px-2.5 py-2 text-left transition cursor-pointer ${
+                        className={`w-full rounded-lg border px-2.5 py-1.5 text-left transition cursor-pointer ${
                           active
                             ? 'border-amber-400/70 bg-amber-500/15 text-amber-200'
                             : 'border-slate-800 bg-slate-800/40 text-slate-300 hover:bg-slate-800'
@@ -192,29 +277,6 @@ export const RightInspector: React.FC = () => {
                       </button>
                     );
                   })}
-                </div>
-
-                {/* Scripted pass target */}
-                <div className="mt-3">
-                  <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Scripted Pass Target
-                  </label>
-                  <select
-                    value={selected.scriptedPassToId ?? ''}
-                    onChange={(e) =>
-                      setPlayerPass(selected.id, e.target.value || undefined)
-                    }
-                    className="w-full rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400"
-                  >
-                    <option value="">None (Read & React decides)</option>
-                    {offensePlayers
-                      .filter((o) => o.id !== selected.id)
-                      .map((o) => (
-                        <option key={o.id} value={o.id}>
-                          Pass to {o.position} (#{o.number})
-                        </option>
-                      ))}
-                  </select>
                 </div>
               </div>
             ) : (
@@ -280,33 +342,11 @@ export const RightInspector: React.FC = () => {
                 </div>
               )}
             </div>
-
-            {/* Route info */}
-            <div className="flex items-center justify-between rounded-lg bg-slate-800/50 px-3 py-2 border border-slate-800 text-xs">
-              <span className="text-slate-400">
-                Drawn Route:{' '}
-                <strong className="text-slate-200">
-                  {selected.route.length > 1
-                    ? `${selected.route.length} pts${selected.endsWithScreen ? ' (Screen)' : ''}`
-                    : 'None'}
-                </strong>
-              </span>
-              {(selected.route.length > 1 || selected.scriptedPassToId) && (
-                <button
-                  onClick={() => clearPlayerRoute(selected.id)}
-                  className="flex items-center gap-1 text-rose-400 hover:text-rose-300 cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Clear
-                </button>
-              )}
-            </div>
           </>
         )}
 
         {tab === 'tactics' && (
           <>
-            {/* Simulation Mode */}
             <div>
               <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 Execution Mode
@@ -316,13 +356,13 @@ export const RightInspector: React.FC = () => {
                   [
                     {
                       id: 'script_then_react',
-                      title: 'Scripted → Read & React',
-                      desc: 'Run drawn routes first, then players freestyle, pass & shoot.',
+                      title: 'Multi-Step → Read & React',
+                      desc: 'Chain all scripted steps, then players freestyle, pass & shoot.',
                     },
                     {
                       id: 'teaching_script',
                       title: 'Teaching Walkthrough Only',
-                      desc: 'Execute scripted routes and hold positions for coaching.',
+                      desc: 'Stop after the final scripted step for whiteboard coaching.',
                     },
                   ] as { id: SimMode; title: string; desc: string }[]
                 ).map((m) => (
@@ -342,7 +382,6 @@ export const RightInspector: React.FC = () => {
               </div>
             </div>
 
-            {/* Defense Scheme */}
             <div>
               <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 Defense Formation
@@ -364,7 +403,6 @@ export const RightInspector: React.FC = () => {
               </div>
             </div>
 
-            {/* Pick & Roll / Screen Coverage */}
             <div>
               <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 Screen Coverage (Man-to-Man)
@@ -386,7 +424,6 @@ export const RightInspector: React.FC = () => {
               </div>
             </div>
 
-            {/* Custom Court Dimensions */}
             <div className="rounded-xl border border-slate-800 bg-slate-800/40 p-3 space-y-2.5">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
                 <Sliders className="h-3.5 w-3.5 text-sky-400" />
@@ -448,25 +485,42 @@ export const RightInspector: React.FC = () => {
 
         {tab === 'coach' && (
           <>
-            {/* Coaching Walkthrough Steps */}
+            {/* Multi-Step Coaching Script Editor */}
             <div>
               <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Teaching Breakdown
+                Play Sequence Breakdown
               </div>
-              <div className="space-y-1.5">
-                {teachingSteps.map((step, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => setActiveTeachingStep(idx)}
-                    className={`w-full rounded-xl border p-2.5 text-left text-xs leading-relaxed transition cursor-pointer ${
-                      activeTeachingStep === idx
-                        ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-100'
-                        : 'border-slate-800 bg-slate-800/40 text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    {step}
-                  </button>
-                ))}
+              <div className="space-y-2">
+                {steps.map((step, idx) => {
+                  const isActive = idx === activeStepIndex;
+                  return (
+                    <div
+                      key={step.id}
+                      onClick={() => selectStep(idx)}
+                      className={`rounded-xl border p-2.5 transition cursor-pointer ${
+                        isActive
+                          ? 'border-emerald-400/70 bg-emerald-500/12'
+                          : 'border-slate-800 bg-slate-800/40 hover:bg-slate-800'
+                      }`}
+                    >
+                      <input
+                        type="text"
+                        value={step.name}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => updateStepMeta(idx, { name: e.target.value })}
+                        className="w-full bg-transparent text-xs font-bold text-slate-100 focus:outline-none"
+                      />
+                      <textarea
+                        rows={2}
+                        value={step.note}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => updateStepMeta(idx, { note: e.target.value })}
+                        placeholder="Add coaching note for this step..."
+                        className="mt-1 w-full resize-none bg-transparent text-[11px] leading-snug text-slate-300 focus:outline-none"
+                      />
+                    </div>
+                  );
+                })}
               </div>
             </div>
 

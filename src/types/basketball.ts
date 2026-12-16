@@ -35,37 +35,36 @@ export interface CourtSpec {
   name: string;
   shortName: string;
   description: string;
-  /** Full court width in meters */
   width: number;
-  /** Half-court length from baseline to midcourt line in meters */
   halfLength: number;
-  /** Distance from baseline to hoop center in meters */
   hoopFromBaseline: number;
-  /** Backboard distance from baseline in meters */
   backboardFromBaseline: number;
-  /** Backboard width in meters */
   backboardWidth: number;
-  /** Paint (key) width in meters */
   paintWidth: number;
-  /** Paint (key) length from baseline to free throw line in meters */
   paintLength: number;
-  /** Free throw circle radius in meters */
   freeThrowRadius: number;
-  /** Restricted area arc radius in meters */
   restrictedRadius: number;
-  /** 3-point arc radius from hoop center in meters */
   threePointRadius: number;
-  /** Distance from hoop center (horizontally) to corner 3pt straight line in meters; null if pure arc */
   threePointCornerX: number | null;
-  /** Center circle radius in meters */
   centerCircleRadius: number;
 }
 
-export interface RouteSegment {
-  type: 'run' | 'screen' | 'pass';
-  points: Vec2[];
-  /** Optional target player ID for passes or screens */
-  targetPlayerId?: string;
+export interface StepPlayerAction {
+  /** Drawn path for this player during this step */
+  route: Vec2[];
+  /** Whether the route ends in a screen (T-bar) */
+  endsWithScreen?: boolean;
+  /** Optional teammate ID to pass to during this step */
+  passToId?: string;
+  /** Optional delay in seconds before starting this step's action */
+  delay?: number;
+}
+
+export interface PlayStep {
+  id: string;
+  name: string;
+  note: string;
+  actions: Record<string, StepPlayerAction>;
 }
 
 export interface PlayerConfig {
@@ -73,18 +72,12 @@ export interface PlayerConfig {
   number: number;
   position: PositionLabel;
   team: TeamSide;
-  /** Initial position on the half-court in meters */
+  /** Starting position at Step 1 in meters */
   startPos: Vec2;
-  /** Assigned offensive task (used for offense) */
+  /** Offensive role/task used in Read & React after scripted steps */
   offenseTask: OffenseTask;
-  /** Specific matchup ID for man-to-man defense */
+  /** Man-to-man matchup target ID */
   defendTargetId?: string;
-  /** Drawn route path in meters (executed first in simulation) */
-  route: Vec2[];
-  /** Optional screen point at end of route */
-  endsWithScreen?: boolean;
-  /** Optional scripted pass target after completing route or at a trigger */
-  scriptedPassToId?: string;
   /** Player movement speed in m/s */
   speed: number;
   /** Shooting skill 0..1 */
@@ -98,31 +91,30 @@ export interface PlayerRuntime {
   team: TeamSide;
   pos: Vec2;
   vel: Vec2;
-  facing: number; // radians
+  facing: number;
   hasBall: boolean;
   offenseTask: OffenseTask;
   defendTargetId?: string;
-  /** Progress along scripted route */
+  /** Current waypoint index inside active step's route */
   routeIndex: number;
-  /** Whether player has finished scripted route and entered Read & React mode */
+  /** Whether player finished their route in the current step */
+  stepRouteDone: boolean;
+  /** Whether player already sent their scripted pass in the current step */
+  stepPassSent: boolean;
+  /** Remaining seconds to hold screen posture */
+  screenHoldLeft: number;
+  /** Whether player has finished all scripted steps and entered Read & React */
   inReadReact: boolean;
-  /** Current action label for HUD/badges */
   actionLabel: string;
-  /** Whether currently setting a screen */
   isScreening: boolean;
-  /** Cooldown before next autonomous decision */
   decisionCooldown: number;
-  /** Current autonomous target position in Read & React */
   aiTarget: Vec2 | null;
-  /** Openness score 0 (smothered) to 1 (wide open) */
   openness: number;
-  /** Recent trail for visual feedback */
   trail: Vec2[];
 }
 
 export interface BallState {
   pos: Vec2;
-  /** Height above court in meters (for shot/pass arc visualization) */
   z: number;
   holderId: string | null;
   inFlight: boolean;
@@ -130,8 +122,8 @@ export interface BallState {
   fromPos: Vec2;
   toPos: Vec2;
   targetPlayerId?: string;
-  progress: number; // 0..1
-  duration: number; // seconds
+  progress: number;
+  duration: number;
   shotWillMake?: boolean;
 }
 
@@ -144,6 +136,8 @@ export interface SimEvent {
 export interface SimWorld {
   time: number;
   phase: 'setup' | 'scripted' | 'read_react' | 'finished';
+  currentStepIndex: number;
+  stepElapsed: number;
   players: PlayerRuntime[];
   ball: BallState;
   events: SimEvent[];
@@ -153,12 +147,12 @@ export interface SimWorld {
 export interface PlayPreset {
   id: string;
   name: string;
-  category: 'Pick & Roll' | 'Motion' | 'Set Play' | 'Zone Offense' | 'Sandbox';
+  category: 'Multi-Step Chain' | 'Pick & Roll' | 'Motion' | 'Set Play' | 'Zone Offense' | 'Sandbox';
   description: string;
-  teachingSteps: string[];
   recommendedCourt?: CourtStandardId;
   defenseScheme: DefenseScheme;
   screenDefense: ScreenDefense;
   ballHolderId: string;
   players: PlayerConfig[];
+  steps: PlayStep[];
 }

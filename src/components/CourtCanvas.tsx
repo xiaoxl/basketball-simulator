@@ -18,14 +18,12 @@ export const CourtCanvas: React.FC = () => {
   const [hoveredPlayerId, setHoveredPlayerId] = useState<string | null>(null);
   const [size, setSize] = useState({ width: 800, height: 640 });
 
-  // Pointer interaction refs (for zero-latency 60fps dragging & drawing)
   const dragModeRef = useRef<'none' | 'move_player' | 'draw_route'>('none');
   const activePlayerIdRef = useRef<string | null>(null);
   const draftRouteRef = useRef<Vec2[] | null>(null);
 
   const store = useSimStore();
 
-  // ResizeObserver for responsive full-bleed canvas
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -41,7 +39,6 @@ export const CourtCanvas: React.FC = () => {
     return () => ro.disconnect();
   }, []);
 
-  // Main 60fps simulation & render loop
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
@@ -80,6 +77,8 @@ export const CourtCanvas: React.FC = () => {
             court: fresh.court,
             world: fresh.world,
             configs: fresh.players,
+            steps: fresh.steps,
+            activeStepIndex: fresh.activeStepIndex,
             selectedPlayerId: fresh.selectedPlayerId,
             hoveredPlayerId,
             draftRoute: draftRouteRef.current,
@@ -141,7 +140,6 @@ export const CourtCanvas: React.FC = () => {
     if (s.tool === 'select') {
       if (hitId) {
         s.selectPlayer(hitId);
-        // Pause and allow direct drag repositioning
         if (s.isPlaying) s.pause();
         dragModeRef.current = 'move_player';
         activePlayerIdRef.current = hitId;
@@ -151,19 +149,18 @@ export const CourtCanvas: React.FC = () => {
       return;
     }
 
-    // Drawing tools: draw_run, draw_screen, draw_pass
     const sourceId = hitId ?? s.selectedPlayerId;
     if (!sourceId) return;
 
-    const sourcePlayer = s.players.find((p) => p.id === sourceId);
-    if (!sourcePlayer) return;
+    const sourceRt = s.world.players.find((p) => p.id === sourceId);
+    if (!sourceRt) return;
 
     s.selectPlayer(sourceId);
     if (s.isPlaying) s.pause();
 
     dragModeRef.current = 'draw_route';
     activePlayerIdRef.current = sourceId;
-    draftRouteRef.current = [{ ...sourcePlayer.startPos }, clampToCourt(courtPos, s.court)];
+    draftRouteRef.current = [{ ...sourceRt.pos }, clampToCourt(courtPos, s.court)];
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -181,7 +178,7 @@ export const CourtCanvas: React.FC = () => {
     }
 
     if (dragModeRef.current === 'move_player' && activePlayerIdRef.current) {
-      s.movePlayerStartPos(activePlayerIdRef.current, courtPos);
+      s.movePlayerInActiveStep(activePlayerIdRef.current, courtPos);
       return;
     }
 
@@ -210,11 +207,11 @@ export const CourtCanvas: React.FC = () => {
         const endPt = pts[pts.length - 1];
         const targetId = findPlayerAt(endPt, 1.15);
         if (targetId && targetId !== fromId) {
-          s.setPlayerPass(fromId, targetId);
+          s.setStepPlayerPass(fromId, targetId);
         }
       } else if (pts.length >= 2) {
         const smoothed = smoothRoute(pts, 0.35);
-        s.setPlayerRoute(fromId, smoothed, s.tool === 'draw_screen');
+        s.setStepPlayerRoute(fromId, smoothed, s.tool === 'draw_screen');
       }
     }
 
@@ -229,6 +226,8 @@ export const CourtCanvas: React.FC = () => {
         ? 'cursor-grab active:cursor-grabbing'
         : 'cursor-default'
       : 'cursor-crosshair';
+
+  const activeStep = store.steps[store.activeStepIndex];
 
   return (
     <div
@@ -245,19 +244,46 @@ export const CourtCanvas: React.FC = () => {
         onPointerCancel={handlePointerUp}
       />
 
+      {/* Active step coaching note overlay at top-left */}
+      {activeStep && (
+        <div className="pointer-events-none absolute top-3 left-3 max-w-md rounded-xl bg-slate-900/80 px-3 py-2 text-xs text-slate-200 backdrop-blur border border-slate-700/70 shadow-lg">
+          <div className="flex items-center gap-2 font-bold text-amber-300">
+            <span>{activeStep.name}</span>
+            {store.world.phase === 'read_react' && (
+              <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-300 border border-emerald-500/40">
+                Read & React Active
+              </span>
+            )}
+          </div>
+          {activeStep.note && (
+            <p className="mt-0.5 text-[11px] leading-snug text-slate-300">{activeStep.note}</p>
+          )}
+        </div>
+      )}
+
       {/* Floating hint pill */}
       <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-full bg-slate-900/80 px-3 py-1.5 text-xs text-slate-300 backdrop-blur border border-slate-800">
         {store.tool === 'select' && (
-          <span>Drag any player to reposition · Click to edit task</span>
+          <span>
+            {store.activeStepIndex === 0
+              ? 'Step 1: Drag players to set formation · Click to assign tasks'
+              : `Step ${store.activeStepIndex + 1}: Drag any player to set their next destination`}
+          </span>
         )}
         {store.tool === 'draw_run' && (
-          <span className="text-amber-300">Drag from a player to draw their run route</span>
+          <span className="text-amber-300">
+            Drag from a player to draw their run/dribble path for {activeStep?.name ?? 'this step'}
+          </span>
         )}
         {store.tool === 'draw_screen' && (
-          <span className="text-orange-300">Drag from a player to draw a screen route</span>
+          <span className="text-orange-300">
+            Drag from a player to draw a screen for {activeStep?.name ?? 'this step'}
+          </span>
         )}
         {store.tool === 'draw_pass' && (
-          <span className="text-sky-300">Drag from passer to target teammate to link a pass</span>
+          <span className="text-sky-300">
+            Drag from passer to teammate to link a lead pass in {activeStep?.name ?? 'this step'}
+          </span>
         )}
       </div>
     </div>

@@ -3,6 +3,7 @@ import {
   DefenseScheme,
   PlayerConfig,
   PlayerRuntime,
+  PlayStep,
   ScreenDefense,
   SimMode,
   SimWorld,
@@ -13,14 +14,71 @@ import { add, dist, lerpVec, normalize, pointToSegmentDist, scale, sub } from '.
 
 const MIN_PLAYER_SEP = 0.72; // meters
 
+export interface StepSnapshot {
+  positions: Record<string, Vec2>;
+  ballHolderId: string;
+}
+
+/**
+ * Computes the starting court positions and ball holder at the beginning of `stepIndex`
+ * by rolling forward the endpoints & passes of steps 0 .. stepIndex-1.
+ */
+export function getStepStartSnapshot(
+  configs: PlayerConfig[],
+  steps: PlayStep[],
+  initialBallHolderId: string,
+  stepIndex: number,
+  court: CourtSpec
+): StepSnapshot {
+  const positions: Record<string, Vec2> = {};
+  for (const c of configs) {
+    positions[c.id] = clampToCourt(c.startPos, court);
+  }
+  let ballHolderId = initialBallHolderId;
+
+  const limit = Math.min(stepIndex, steps.length);
+  for (let i = 0; i < limit; i++) {
+    const step = steps[i];
+    if (!step) continue;
+
+    // Advance positions to the end of each drawn route in step i
+    for (const [pid, action] of Object.entries(step.actions)) {
+      if (action.route && action.route.length >= 2) {
+        positions[pid] = clampToCourt(action.route[action.route.length - 1], court);
+      }
+    }
+
+    // Advance ball holder if the current holder has a pass in step i
+    const holderAction = step.actions[ballHolderId];
+    if (holderAction?.passToId && positions[holderAction.passToId]) {
+      ballHolderId = holderAction.passToId;
+    } else {
+      // Also support if another offensive player was explicitly given a pass action
+      for (const action of Object.values(step.actions)) {
+        if (action.passToId && positions[action.passToId]) {
+          ballHolderId = action.passToId;
+          break;
+        }
+      }
+    }
+  }
+
+  return { positions, ballHolderId };
+}
+
 export function createInitialWorld(
   configs: PlayerConfig[],
-  ballHolderId: string,
-  court: CourtSpec
+  steps: PlayStep[],
+  initialBallHolderId: string,
+  court: CourtSpec,
+  startStepIndex = 0
 ): SimWorld {
   const hoop = getHoopPos(court);
+  const clampedStep = Math.max(0, Math.min(startStepIndex, Math.max(0, steps.length - 1)));
+  const snap = getStepStartSnapshot(configs, steps, initialBallHolderId, clampedStep, court);
+
   const players: PlayerRuntime[] = configs.map((c) => {
-    const pos = clampToCourt(c.startPos, court);
+    const pos = snap.positions[c.id] ?? clampToCourt(c.startPos, court);
     const toHoop = sub(hoop, pos);
     const facing = Math.atan2(toHoop.y, toHoop.x);
     return {
@@ -28,17 +86,20 @@ export function createInitialWorld(
       number: c.number,
       position: c.position,
       team: c.team,
-      pos,
+      pos: { ...pos },
       vel: { x: 0, y: 0 },
       facing,
-      hasBall: c.id === ballHolderId,
+      hasBall: c.id === snap.ballHolderId,
       offenseTask: c.offenseTask,
       defendTargetId: c.defendTargetId,
-      routeIndex: c.route.length > 1 ? 1 : 0,
+      routeIndex: 1,
+      stepRouteDone: false,
+      stepPassSent: false,
+      screenHoldLeft: 0,
       inReadReact: false,
       actionLabel: '',
       isScreening: false,
-      decisionCooldown: 0.25 + Math.random() * 0.25,
+      decisionCooldown: 0.25 + Math.random() * 0.2,
       aiTarget: null,
       openness: 0.5,
       trail: [{ ...pos }],
@@ -46,9 +107,12 @@ export function createInitialWorld(
   });
 
   const holder = players.find((p) => p.hasBall) ?? players[0];
+  const stepName = steps[clampedStep]?.name ?? 'Step 1';
   return {
     time: 0,
     phase: 'setup',
+    currentStepIndex: clampedStep,
+    stepElapsed: 0,
     players,
     ball: {
       pos: holder ? { ...holder.pos } : { x: 0, y: 8 },
@@ -64,7 +128,7 @@ export function createInitialWorld(
     events: [
       {
         time: 0,
-        text: 'Ready — drag players, sketch routes, or press Play.',
+        text: `Ready at ${stepName} — drag players, chain steps, or press Play.`,
         type: 'info',
       },
     ],
@@ -78,7 +142,7 @@ function pushEvent(
   type: SimWorld['events'][number]['type'] = 'info'
 ) {
   world.events.push({ time: world.time, text, type });
-  if (world.events.length > 40) {
+  if (world.events.length > 50) {
     world.events.shift();
   }
 }
@@ -103,13 +167,22 @@ function moveToward(
   return d - step;
 }
 
+function remainingRouteDistance(p: PlayerRuntime, route: Vec2[]): number {
+  if (route.length < 2 || p.routeIndex >= route.length) return 0;
+  let total = dist(p.pos, route[p.routeIndex]);
+  for (let i = p.routeIndex; i < route.length - 1; i++) {
+    total += dist(route[i], route[i + 1]);
+  }
+  return total;
+}
+
 function initiatePass(
   world: SimWorld,
   passer: PlayerRuntime,
   receiver: PlayerRuntime
 ) {
   const d = dist(passer.pos, receiver.pos);
-  const duration = Math.max(0.28, Math.min(0.85, d / 13.5));
+  const duration = Math.max(0.26, Math.min(0.8, d / 14.0));
   passer.hasBall = false;
   world.ball = {
     pos: { ...passer.pos },
@@ -136,7 +209,6 @@ function initiateShot(
   const d = dist(shooter.pos, hoop);
   const isThree = isThreePointer(shooter.pos, court);
 
-  // Realistic make probability based on skill, openness, and distance
   const basePct = isThree ? 0.36 : d < 2.3 ? 0.64 : 0.45;
   const skillMod = (shooterCfg.shooting - 0.7) * 0.4;
   const openMod = (shooter.openness - 0.5) * 0.35;
@@ -164,11 +236,7 @@ function initiateShot(
   );
 }
 
-function isPassLaneClear(
-  from: Vec2,
-  to: Vec2,
-  defenders: PlayerRuntime[]
-): boolean {
+function isPassLaneClear(from: Vec2, to: Vec2, defenders: PlayerRuntime[]): boolean {
   for (const d of defenders) {
     if (pointToSegmentDist(d.pos, from, to) < 0.85) {
       return false;
@@ -188,11 +256,11 @@ function getZoneAnchor(
 
   if (scheme === 'zone_2_3') {
     const base: Vec2[] = [
-      { x: -2.2, y: 6.3 }, // Top Left
-      { x: 2.2, y: 6.3 }, // Top Right
-      { x: -3.8, y: 2.9 }, // Bottom Left
-      { x: 3.8, y: 2.9 }, // Bottom Right
-      { x: 0, y: 2.4 }, // Center Anchor
+      { x: -2.2, y: 6.3 },
+      { x: 2.2, y: 6.3 },
+      { x: -3.8, y: 2.9 },
+      { x: 3.8, y: 2.9 },
+      { x: 0, y: 2.4 },
     ];
     const b = base[defIndex % 5];
     return clampToCourt({ x: b.x + shiftX, y: b.y + shiftY }, court);
@@ -200,17 +268,16 @@ function getZoneAnchor(
 
   if (scheme === 'zone_3_2') {
     const base: Vec2[] = [
-      { x: 0, y: 7.4 }, // Top Point
-      { x: -3.7, y: 5.4 }, // Left Wing
-      { x: 3.7, y: 5.4 }, // Right Wing
-      { x: -2.2, y: 2.5 }, // Low Left
-      { x: 2.2, y: 2.5 }, // Low Right
+      { x: 0, y: 7.4 },
+      { x: -3.7, y: 5.4 },
+      { x: 3.7, y: 5.4 },
+      { x: -2.2, y: 2.5 },
+      { x: 2.2, y: 2.5 },
     ];
     const b = base[defIndex % 5];
     return clampToCourt({ x: b.x + shiftX * 0.9, y: b.y + shiftY }, court);
   }
 
-  // Box-and-1 (4 box defenders for indices 1..4)
   const boxBase: Vec2[] = [
     { x: -2.1, y: 5.8 },
     { x: 2.1, y: 5.8 },
@@ -232,34 +299,33 @@ function pickReadReactSpot(
   const cornerX = (court.threePointCornerX ?? court.threePointRadius - 0.3) + 0.25;
   const r3 = court.threePointRadius + 0.45;
 
-  // Candidate spacing spots around the half-court
   const candidates: Vec2[] = [
     { x: -cornerX, y: 1.7 },
     { x: cornerX, y: 1.7 },
     { x: -r3 * 0.72, y: hoop.y + r3 * 0.7 },
     { x: r3 * 0.72, y: hoop.y + r3 * 0.7 },
     { x: 0, y: hoop.y + r3 + 0.3 },
-    { x: -1.8, y: 2.4 }, // dunker spot left
-    { x: 1.8, y: 2.4 }, // dunker spot right
+    { x: -1.8, y: 2.4 },
+    { x: 1.8, y: 2.4 },
   ].map((pt) => clampToCourt(pt, court));
 
   if (p.offenseTask === 'screener_roll') {
-    const rimSpot = clampToCourt({ x: ballPos.x > 0 ? -1.1 : 1.1, y: 2.3 }, court);
-    return rimSpot;
+    return clampToCourt({ x: ballPos.x > 0 ? -1.1 : 1.1, y: 2.3 }, court);
   }
   if (p.offenseTask === 'post_up') {
-    return clampToCourt({ x: p.pos.x >= 0 ? court.paintWidth / 2 + 0.3 : -court.paintWidth / 2 - 0.3, y: 3.1 }, court);
+    return clampToCourt(
+      { x: p.pos.x >= 0 ? court.paintWidth / 2 + 0.3 : -court.paintWidth / 2 - 0.3, y: 3.1 },
+      court
+    );
   }
 
   let best = candidates[0];
   let bestScore = -999;
 
   for (const c of candidates) {
-    // Prefer 3PT spots for spot_up / screener_pop
     const is3 = isThreePointer(c, court);
     let score = is3 && (p.offenseTask === 'spot_up' || p.offenseTask === 'screener_pop') ? 2.5 : 0;
 
-    // Avoid crowding teammates
     let minMateDist = 99;
     for (const mate of offense) {
       if (mate.id === p.id) continue;
@@ -267,17 +333,13 @@ function pickReadReactSpot(
     }
     score += Math.min(minMateDist, 4.5) * 1.1;
 
-    // Prefer open space away from defenders
     let minDefDist = 99;
     for (const d of defenders) {
       minDefDist = Math.min(minDefDist, dist(c, d.pos));
     }
     score += Math.min(minDefDist, 4.0) * 1.25;
-
-    // Slight preference to stay reasonably close to current spot so movement isn't erratic
     score -= dist(p.pos, c) * 0.18;
 
-    // Cutter occasionally dives to the rim if paint is open
     if (p.offenseTask === 'cutter' && !is3) {
       score += 1.8;
     }
@@ -293,6 +355,7 @@ function pickReadReactSpot(
 export function stepWorld(
   world: SimWorld,
   configs: PlayerConfig[],
+  steps: PlayStep[],
   court: CourtSpec,
   defenseScheme: DefenseScheme,
   screenDefense: ScreenDefense,
@@ -302,10 +365,15 @@ export function stepWorld(
   if (world.phase === 'finished') return;
 
   if (world.phase === 'setup') {
-    world.phase = 'scripted';
+    world.phase = steps.length > 0 ? 'scripted' : 'read_react';
+    if (steps[world.currentStepIndex]) {
+      pushEvent(world, `Executing ${steps[world.currentStepIndex].name}`, 'mode');
+    }
   }
 
   world.time += dt;
+  world.stepElapsed += dt;
+
   const cfgMap = new Map(configs.map((c) => [c.id, c]));
   const playerMap = new Map(world.players.map((p) => [p.id, p]));
   const offense = world.players.filter((p) => p.team === 'offense');
@@ -317,7 +385,6 @@ export function stepWorld(
     world.ball.progress += dt / Math.max(0.05, world.ball.duration);
     const t = Math.min(1, world.ball.progress);
 
-    // Track moving pass receiver dynamically
     if (world.ball.flightType === 'pass' && world.ball.targetPlayerId) {
       const target = playerMap.get(world.ball.targetPlayerId);
       if (target) {
@@ -326,7 +393,7 @@ export function stepWorld(
     }
 
     world.ball.pos = lerpVec(world.ball.fromPos, world.ball.toPos, t);
-    const arcPeak = world.ball.flightType === 'shot' ? 3.8 : 1.3;
+    const arcPeak = world.ball.flightType === 'shot' ? 3.8 : 1.25;
     world.ball.z = 0.9 + Math.sin(t * Math.PI) * arcPeak;
 
     if (t >= 1) {
@@ -340,7 +407,12 @@ export function stepWorld(
           world.ball.z = 0.9;
         }
       } else if (world.ball.flightType === 'shot') {
-        const shooter = offense.find((p) => p.actionLabel.startsWith('Shoot') || p.actionLabel === 'Layup' || p.actionLabel === 'Jumper');
+        const shooter = offense.find(
+          (p) =>
+            p.actionLabel.startsWith('Shoot') ||
+            p.actionLabel === 'Layup' ||
+            p.actionLabel === 'Jumper'
+        );
         const points: 2 | 3 = isThreePointer(world.ball.fromPos, court) ? 3 : 2;
         const made = Boolean(world.ball.shotWillMake);
         world.ball.inFlight = false;
@@ -383,179 +455,231 @@ export function stepWorld(
     o.openness = Math.max(0, Math.min(1, (minD - 0.85) / 2.1));
   }
 
-  // 3. Update Offensive Players (Scripted -> Read & React)
-  let allEnteredReact = true;
+  // 3. Offensive Execution: Multi-Step Scripted vs Read & React
+  if (world.phase === 'scripted') {
+    const activeStep = steps[world.currentStepIndex];
 
-  for (const p of offense) {
-    const cfg = cfgMap.get(p.id)!;
-    const speed = cfg.speed * (p.hasBall ? 0.92 : 1.0);
-
-    // Check scripted route first
-    if (!p.inReadReact && cfg.route.length > 1 && p.routeIndex < cfg.route.length) {
-      allEnteredReact = false;
-      const wp = cfg.route[p.routeIndex];
-      const rem = moveToward(p, wp, speed, dt, court);
-      p.actionLabel = p.hasBall ? 'Dribble Route' : cfg.endsWithScreen ? 'To Screen' : 'Run Route';
-
-      if (rem <= 0.08) {
-        p.routeIndex++;
-        if (p.routeIndex >= cfg.route.length) {
-          // Reached end of scripted route
-          if (cfg.endsWithScreen) {
-            p.isScreening = true;
-            p.actionLabel = 'Screen!';
-            p.decisionCooldown = 1.05; // Hold screen briefly
-            pushEvent(world, `${p.position} sets a solid screen`, 'screen');
-          }
-          if (cfg.scriptedPassToId && p.hasBall && !world.ball.inFlight) {
-            const target = playerMap.get(cfg.scriptedPassToId);
-            if (target) {
-              initiatePass(world, p, target);
-            }
-          }
-          if (!cfg.endsWithScreen) {
-            if (simMode === 'script_then_react') {
-              p.inReadReact = true;
-            } else {
-              p.actionLabel = 'Set';
-            }
-          }
-        }
-      }
-      continue;
-    }
-
-    // Hold screen briefly before rolling / popping into Read & React
-    if (p.isScreening) {
-      allEnteredReact = false;
-      p.decisionCooldown -= dt;
-      if (p.decisionCooldown <= 0) {
-        p.isScreening = false;
-        if (simMode === 'script_then_react') {
-          p.inReadReact = true;
-          p.actionLabel = p.offenseTask === 'screener_roll' ? 'Roll' : 'Pop';
-        } else {
-          p.actionLabel = 'Screen Held';
-        }
-      }
-      continue;
-    }
-
-    // If no route was drawn, handle scripted pass immediately if any
-    if (
-      !p.inReadReact &&
-      cfg.scriptedPassToId &&
-      p.hasBall &&
-      !world.ball.inFlight &&
-      world.time > 0.35
-    ) {
-      const target = playerMap.get(cfg.scriptedPassToId);
-      if (target) {
-        initiatePass(world, p, target);
-      }
-    }
-
-    // Transition to Read & React if allowed
-    if (simMode === 'script_then_react' && !p.inReadReact) {
-      p.inReadReact = true;
-    }
-
-    if (!p.inReadReact) {
-      // Teaching mode finished route: face the ball
-      const toBall = sub(world.ball.pos, p.pos);
-      p.facing = Math.atan2(toBall.y, toBall.x);
-      continue;
-    }
-
-    // --- READ & REACT AUTONOMOUS AI ---
-    p.decisionCooldown -= dt;
-
-    if (p.hasBall && !world.ball.inFlight) {
-      const dHoop = dist(p.pos, hoop);
-      if (p.decisionCooldown <= 0) {
-        p.decisionCooldown = 0.42;
-
-        // 1) Open 3PT or mid-range jumper
-        if (p.openness > 0.72 && dHoop <= court.threePointRadius + 1.35 && world.time > 1.8) {
-          initiateShot(world, p, cfg, court);
-          continue;
-        }
-        // 2) Finish at the rim
-        if (dHoop < 2.25 && p.openness > 0.28) {
-          initiateShot(world, p, cfg, court);
-          continue;
-        }
-        // 3) Look for a clearly more open teammate with a clean passing lane
-        let bestMate: PlayerRuntime | null = null;
-        let bestMateScore = p.openness + 0.14;
-        for (const mate of offense) {
-          if (mate.id === p.id) continue;
-          const mateHoopDist = dist(mate.pos, hoop);
-          if (mateHoopDist > court.threePointRadius + 1.8) continue;
-          if (!isPassLaneClear(p.pos, mate.pos, defense)) continue;
-          const rimBonus = mateHoopDist < 3.0 ? 0.22 : 0;
-          const score = mate.openness + rimBonus;
-          if (score > bestMateScore) {
-            bestMateScore = score;
-            bestMate = mate;
-          }
-        }
-        if (bestMate && world.time > 1.1) {
-          initiatePass(world, p, bestMate);
-          p.actionLabel = 'Kick Out';
-          continue;
-        }
-
-        // 4) Attack downhill toward rim with slight lateral angle away from nearest defender
-        let nearestDef = defense[0];
-        let minDefD = 99;
-        for (const d of defense) {
-          const dd = dist(p.pos, d.pos);
-          if (dd < minDefD) {
-            minDefD = dd;
-            nearestDef = d;
-          }
-        }
-        const toHoopDir = normalize(sub(hoop, p.pos));
-        const awayDef = nearestDef ? normalize(sub(p.pos, nearestDef.pos)) : { x: 0, y: 0 };
-        const driveDir = normalize(add(scale(toHoopDir, 1.3), scale(awayDef, 0.75)));
-        p.aiTarget = clampToCourt(add(p.pos, scale(driveDir, 2.6)), court);
-        p.actionLabel = 'Attack';
-      }
-
-      if (p.aiTarget) {
-        moveToward(p, p.aiTarget, speed, dt, court);
-      }
+    if (!activeStep) {
+      world.phase = simMode === 'script_then_react' ? 'read_react' : 'finished';
     } else {
-      // Off-ball Read & React movement
-      if (p.decisionCooldown <= 0 || !p.aiTarget) {
-        p.decisionCooldown = 0.75 + Math.random() * 0.4;
-        p.aiTarget = pickReadReactSpot(p, offense, defense, world.ball.pos, court);
-        p.actionLabel =
-          p.offenseTask === 'screener_roll'
-            ? 'Roll'
-            : p.offenseTask === 'screener_pop'
-            ? 'Pop'
-            : p.offenseTask === 'cutter'
-            ? 'Cut'
-            : 'Space';
-      }
-      if (p.aiTarget) {
-        const rem = moveToward(p, p.aiTarget, speed * 0.94, dt, court);
-        if (rem < 0.25) {
+      let stepCompleted = true;
+
+      for (const p of offense) {
+        const cfg = cfgMap.get(p.id)!;
+        const action = activeStep.actions[p.id];
+        const delay = action?.delay ?? 0;
+        const speed = cfg.speed * (p.hasBall ? 0.92 : 1.0);
+
+        if (!action) {
+          p.isScreening = false;
+          p.actionLabel = p.hasBall ? 'Hold' : '';
+          const toBall = sub(world.ball.pos, p.pos);
+          p.facing = Math.atan2(toBall.y, toBall.x);
+          continue;
+        }
+
+        // Wait for per-player step delay
+        if (world.stepElapsed < delay) {
+          stepCompleted = false;
+          p.actionLabel = 'Wait';
+          continue;
+        }
+
+        // Execute drawn route for this step
+        const hasRoute = action.route && action.route.length >= 2;
+        if (hasRoute && !p.stepRouteDone) {
+          stepCompleted = false;
+          const wp = action.route[Math.min(p.routeIndex, action.route.length - 1)];
+          const rem = moveToward(p, wp, speed, dt, court);
+          p.actionLabel = p.hasBall
+            ? 'Dribble'
+            : action.endsWithScreen
+            ? 'To Screen'
+            : 'Cut / Run';
+
+          if (rem <= 0.08) {
+            p.routeIndex++;
+            if (p.routeIndex >= action.route.length) {
+              p.stepRouteDone = true;
+              if (action.endsWithScreen) {
+                p.isScreening = true;
+                p.screenHoldLeft = 0.85;
+                p.actionLabel = 'Screen!';
+                pushEvent(world, `${p.position} sets screen (${activeStep.name})`, 'screen');
+              } else {
+                p.actionLabel = 'Set';
+              }
+            }
+          }
+        } else if (p.screenHoldLeft > 0) {
+          stepCompleted = false;
+          p.isScreening = true;
+          p.screenHoldLeft -= dt;
+          p.actionLabel = 'Screen!';
+          if (p.screenHoldLeft <= 0) {
+            p.isScreening = false;
+          }
+        } else {
+          p.isScreening = false;
           const toBall = sub(world.ball.pos, p.pos);
           p.facing = Math.atan2(toBall.y, toBall.x);
         }
+
+        // Handle scripted pass (with smart Lead Pass timing!)
+        if (action.passToId && !p.stepPassSent) {
+          stepCompleted = false;
+          if (p.hasBall && !world.ball.inFlight) {
+            const receiver = playerMap.get(action.passToId);
+            if (receiver) {
+              const receiverAction = activeStep.actions[receiver.id];
+              const receiverCfg = cfgMap.get(receiver.id)!;
+              const passFlightEst = Math.max(0.26, dist(p.pos, receiver.pos) / 14.0);
+
+              let readyToPass = false;
+              if (hasRoute) {
+                // Passer finishes their own dribble/route first, then passes
+                readyToPass = p.stepRouteDone;
+              } else if (receiverAction?.route && receiverAction.route.length >= 2) {
+                // Lead pass: release right before receiver reaches their catch spot
+                const remDist = remainingRouteDistance(receiver, receiverAction.route);
+                const remTime = remDist / Math.max(2.5, receiverCfg.speed);
+                readyToPass = receiver.stepRouteDone || remTime <= passFlightEst + 0.14;
+              } else {
+                readyToPass = world.stepElapsed >= delay + 0.15;
+              }
+
+              if (readyToPass) {
+                p.stepPassSent = true;
+                p.actionLabel = 'Pass';
+                initiatePass(world, p, receiver);
+              }
+            }
+          }
+        }
+      }
+
+      // Wait until any in-flight pass completes before advancing to the next step
+      if (world.ball.inFlight) {
+        stepCompleted = false;
+      }
+
+      // Advance to next step or transition into Read & React
+      if (stepCompleted && world.stepElapsed >= 0.25) {
+        const nextIdx = world.currentStepIndex + 1;
+        if (nextIdx < steps.length) {
+          world.currentStepIndex = nextIdx;
+          world.stepElapsed = 0;
+          for (const o of offense) {
+            o.routeIndex = 1;
+            o.stepRouteDone = false;
+            o.stepPassSent = false;
+            o.screenHoldLeft = 0;
+            o.isScreening = false;
+          }
+          pushEvent(world, `Next → ${steps[nextIdx].name}`, 'mode');
+        } else {
+          if (simMode === 'script_then_react') {
+            world.phase = 'read_react';
+            for (const o of offense) {
+              o.inReadReact = true;
+              o.isScreening = false;
+              o.aiTarget = null;
+              o.decisionCooldown = 0.2;
+            }
+            pushEvent(world, 'All steps complete → Read & React freestyle active!', 'mode');
+          } else {
+            world.phase = 'finished';
+            pushEvent(world, 'Teaching walkthrough complete.', 'mode');
+          }
+        }
+      }
+    }
+  } else if (world.phase === 'read_react') {
+    // --- READ & REACT AUTONOMOUS AI ---
+    for (const p of offense) {
+      const cfg = cfgMap.get(p.id)!;
+      const speed = cfg.speed * (p.hasBall ? 0.92 : 1.0);
+      p.inReadReact = true;
+      p.decisionCooldown -= dt;
+
+      if (p.hasBall && !world.ball.inFlight) {
+        const dHoop = dist(p.pos, hoop);
+        if (p.decisionCooldown <= 0) {
+          p.decisionCooldown = 0.42;
+
+          if (p.openness > 0.7 && dHoop <= court.threePointRadius + 1.35 && world.time > 1.2) {
+            initiateShot(world, p, cfg, court);
+            continue;
+          }
+          if (dHoop < 2.25 && p.openness > 0.28) {
+            initiateShot(world, p, cfg, court);
+            continue;
+          }
+
+          let bestMate: PlayerRuntime | null = null;
+          let bestMateScore = p.openness + 0.14;
+          for (const mate of offense) {
+            if (mate.id === p.id) continue;
+            const mateHoopDist = dist(mate.pos, hoop);
+            if (mateHoopDist > court.threePointRadius + 1.8) continue;
+            if (!isPassLaneClear(p.pos, mate.pos, defense)) continue;
+            const rimBonus = mateHoopDist < 3.0 ? 0.22 : 0;
+            const score = mate.openness + rimBonus;
+            if (score > bestMateScore) {
+              bestMateScore = score;
+              bestMate = mate;
+            }
+          }
+          if (bestMate) {
+            initiatePass(world, p, bestMate);
+            p.actionLabel = 'Kick Out';
+            continue;
+          }
+
+          let nearestDef = defense[0];
+          let minDefD = 99;
+          for (const d of defense) {
+            const dd = dist(p.pos, d.pos);
+            if (dd < minDefD) {
+              minDefD = dd;
+              nearestDef = d;
+            }
+          }
+          const toHoopDir = normalize(sub(hoop, p.pos));
+          const awayDef = nearestDef ? normalize(sub(p.pos, nearestDef.pos)) : { x: 0, y: 0 };
+          const driveDir = normalize(add(scale(toHoopDir, 1.3), scale(awayDef, 0.75)));
+          p.aiTarget = clampToCourt(add(p.pos, scale(driveDir, 2.6)), court);
+          p.actionLabel = 'Attack';
+        }
+
+        if (p.aiTarget) {
+          moveToward(p, p.aiTarget, speed, dt, court);
+        }
+      } else {
+        if (p.decisionCooldown <= 0 || !p.aiTarget) {
+          p.decisionCooldown = 0.75 + Math.random() * 0.4;
+          p.aiTarget = pickReadReactSpot(p, offense, defense, world.ball.pos, court);
+          p.actionLabel =
+            p.offenseTask === 'screener_roll'
+              ? 'Roll'
+              : p.offenseTask === 'screener_pop'
+              ? 'Pop'
+              : p.offenseTask === 'cutter'
+              ? 'Cut'
+              : 'Space';
+        }
+        if (p.aiTarget) {
+          const rem = moveToward(p, p.aiTarget, speed * 0.94, dt, court);
+          if (rem < 0.25) {
+            const toBall = sub(world.ball.pos, p.pos);
+            p.facing = Math.atan2(toBall.y, toBall.x);
+          }
+        }
       }
     }
   }
 
-  if (allEnteredReact && simMode === 'script_then_react' && world.phase === 'scripted') {
-    world.phase = 'read_react';
-    pushEvent(world, 'Opening action complete → Read & React active!', 'mode');
-  }
-
-  // 4. Update Defensive Players
+  // 4. Update Defensive Players (active during both Scripted Steps and Read & React)
   const ballHolder = world.ball.holderId ? playerMap.get(world.ball.holderId) : null;
   const activeScreeners = offense.filter((o) => o.isScreening);
 
@@ -563,7 +687,6 @@ export function stepWorld(
     const cfg = cfgMap.get(d.id)!;
     const speed = cfg.speed;
 
-    // Zone defense logic
     const isZoneDefender =
       defenseScheme === 'zone_2_3' ||
       defenseScheme === 'zone_3_2' ||
@@ -571,7 +694,6 @@ export function stepWorld(
 
     if (isZoneDefender) {
       let target = getZoneAnchor(idx, defenseScheme, world.ball.pos, court);
-      // Close out if ball holder enters this defender's zone
       if (ballHolder && dist(ballHolder.pos, target) < 2.9) {
         const toHoop = normalize(sub(hoop, ballHolder.pos));
         target = clampToCourt(add(ballHolder.pos, scale(toHoop, 1.05)), court);
@@ -585,14 +707,12 @@ export function stepWorld(
       return;
     }
 
-    // Man-to-Man (or the chaser in Box-and-1)
     let matchup = d.defendTargetId ? playerMap.get(d.defendTargetId) : offense[idx % offense.length];
     if (!matchup) matchup = offense[0];
 
     const isGuardingBall = matchup.hasBall;
     const toHoop = normalize(sub(hoop, matchup.pos));
 
-    // Check screen interaction
     let targetPos: Vec2;
     const screenerBlocking = activeScreeners.find(
       (s) => s.id !== matchup!.id && pointToSegmentDist(s.pos, d.pos, matchup!.pos) < 1.15
@@ -606,11 +726,7 @@ export function stepWorld(
         screenerDef.defendTargetId = oldTarget;
         d.actionLabel = 'Switch!';
         screenerDef.actionLabel = 'Switch!';
-        pushEvent(
-          world,
-          `Defense switches screen (${d.position} ↔ ${screenerDef.position})`,
-          'screen'
-        );
+        pushEvent(world, `Defense switches (${d.position} ↔ ${screenerDef.position})`, 'screen');
         targetPos = add(screenerBlocking.pos, scale(toHoop, 1.1));
       } else if (screenDefense === 'go_under') {
         d.actionLabel = 'Go Under';
@@ -627,7 +743,6 @@ export function stepWorld(
       ballHolder &&
       dist(matchup.pos, ballHolder.pos) < 3.2
     ) {
-      // Big defender reacting to their man setting a ball screen
       if (screenDefense === 'drop') {
         d.actionLabel = 'Drop';
         targetPos = clampToCourt(
@@ -645,13 +760,11 @@ export function stepWorld(
       d.actionLabel = 'On-Ball';
       targetPos = add(matchup.pos, scale(toHoop, 1.05));
     } else {
-      // Off-ball help-side positioning (sag slightly toward ball & rim)
       const rimPull = scale(toHoop, 1.75);
       const ballPull = scale(normalize(sub(world.ball.pos, matchup.pos)), 0.55);
       targetPos = add(matchup.pos, add(rimPull, ballPull));
       d.actionLabel = '';
 
-      // Help defense if ball-handler drives deep into the paint
       if (ballHolder && dist(ballHolder.pos, hoop) < 3.5 && dist(d.pos, hoop) < 4.5) {
         const helpSpot = lerpVec(ballHolder.pos, hoop, 0.45);
         targetPos = lerpVec(targetPos, helpSpot, 0.65);
@@ -665,7 +778,7 @@ export function stepWorld(
     d.facing = Math.atan2(lookDir.y, lookDir.x);
   });
 
-  // 5. Soft Player Separation (prevent overlapping discs)
+  // 5. Soft Player Separation
   for (let i = 0; i < world.players.length; i++) {
     for (let j = i + 1; j < world.players.length; j++) {
       const a = world.players[i];
@@ -679,12 +792,12 @@ export function stepWorld(
     }
   }
 
-  // 6. Record trails periodically
+  // 6. Record trails
   for (const p of world.players) {
     const last = p.trail[p.trail.length - 1];
     if (!last || dist(last, p.pos) > 0.25) {
       p.trail.push({ ...p.pos });
-      if (p.trail.length > 36) {
+      if (p.trail.length > 42) {
         p.trail.shift();
       }
     }
