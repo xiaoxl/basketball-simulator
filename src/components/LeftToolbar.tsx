@@ -13,21 +13,11 @@ import {
 } from 'lucide-react';
 import { useSimStore } from '../store/useSimStore';
 import { InteractionTool } from '../types/basketball';
-
-const TOOLS: {
-  id: InteractionTool;
-  label: string;
-  short: string;
-  icon: React.FC<{ className?: string }>;
-}[] = [
-  { id: 'select', label: 'Select & Drag Players', short: 'Move', icon: MousePointer2 },
-  { id: 'draw_run', label: 'Draw Run / Cut Route', short: 'Route', icon: Route },
-  { id: 'draw_screen', label: 'Draw Screen Route', short: 'Screen', icon: ShieldAlert },
-  { id: 'draw_pass', label: 'Link Scripted Pass', short: 'Pass', icon: ArrowUpRight },
-];
+import { TRANSLATIONS } from '../i18n/translations';
 
 export const LeftToolbar: React.FC = () => {
   const {
+    language,
     tool,
     setTool,
     clearActiveStepActions,
@@ -39,21 +29,34 @@ export const LeftToolbar: React.FC = () => {
     toggleOverlay,
   } = useSimStore();
 
+  const t = TRANSLATIONS[language];
+
+  const tools: {
+    id: InteractionTool;
+    label: string;
+    short: string;
+    icon: React.FC<{ className?: string }>;
+  }[] = [
+    { id: 'select', label: t.toolMoveTip, short: t.toolMove, icon: MousePointer2 },
+    { id: 'draw_run', label: t.toolRouteTip, short: t.toolRoute, icon: Route },
+    { id: 'draw_screen', label: t.toolScreenTip, short: t.toolScreen, icon: ShieldAlert },
+    { id: 'draw_pass', label: t.toolPassTip, short: t.toolPass, icon: ArrowUpRight },
+  ];
+
   return (
     <aside className="flex w-16 shrink-0 flex-col items-center justify-between border-r border-slate-800 bg-slate-900/90 py-3">
-      {/* Drawing & Interaction tools */}
       <div className="flex flex-col items-center gap-1.5">
         <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-0.5">
-          Tools
+          {t.toolsHeader}
         </span>
-        {TOOLS.map((t) => {
-          const Icon = t.icon;
-          const active = tool === t.id;
+        {tools.map((item) => {
+          const Icon = item.icon;
+          const active = tool === item.id;
           return (
             <button
-              key={t.id}
-              onClick={() => setTool(t.id)}
-              title={t.label}
+              key={item.id}
+              onClick={() => setTool(item.id)}
+              title={item.label}
               className={`flex w-12 flex-col items-center gap-0.5 rounded-xl py-2 text-[10px] font-semibold transition cursor-pointer ${
                 active
                   ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
@@ -61,7 +64,7 @@ export const LeftToolbar: React.FC = () => {
               }`}
             >
               <Icon className="h-4 w-4" />
-              <span>{t.short}</span>
+              <span>{item.short}</span>
             </button>
           );
         })}
@@ -70,53 +73,52 @@ export const LeftToolbar: React.FC = () => {
 
         <button
           onClick={clearActiveStepActions}
-          title="Clear all routes & passes in the current step"
+          title={t.toolClearTip}
           className="flex w-12 flex-col items-center gap-0.5 rounded-xl py-2 text-[10px] font-semibold text-rose-400/80 hover:bg-rose-500/15 hover:text-rose-300 transition cursor-pointer"
         >
           <Trash2 className="h-4 w-4" />
-          <span>Clear</span>
+          <span>{t.toolClear}</span>
         </button>
       </div>
 
-      {/* Visual overlay toggles */}
       <div className="flex flex-col items-center gap-1.5">
         <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-0.5">
-          View
+          {t.viewHeader}
         </span>
         <OverlayBtn
           active={showRoutes}
           onClick={() => toggleOverlay('showRoutes')}
-          title="Toggle drawn routes"
+          title={t.viewRoutes}
           icon={<Eye className="h-4 w-4" />}
-          label="Routes"
+          label={t.viewRoutes}
         />
         <OverlayBtn
           active={showOpenness}
           onClick={() => toggleOverlay('showOpenness')}
-          title="Toggle open-shooter halos"
+          title={t.viewOpen}
           icon={<Sparkles className="h-4 w-4" />}
-          label="Open"
+          label={t.viewOpen}
         />
         <OverlayBtn
           active={showDefenseLinks}
           onClick={() => toggleOverlay('showDefenseLinks')}
-          title="Toggle defensive matchup lines"
+          title={t.viewMatch}
           icon={<Link2 className="h-4 w-4" />}
-          label="Match"
+          label={t.viewMatch}
         />
         <OverlayBtn
           active={showTrails}
           onClick={() => toggleOverlay('showTrails')}
-          title="Toggle movement trails"
+          title={t.viewTrails}
           icon={<Activity className="h-4 w-4" />}
-          label="Trails"
+          label={t.viewTrails}
         />
         <OverlayBtn
           active={showGrid}
           onClick={() => toggleOverlay('showGrid')}
-          title="Toggle 1-meter tactical grid"
+          title={t.viewGrid}
           icon={<Grid3x3 className="h-4 w-4" />}
-          label="Grid"
+          label={t.viewGrid}
         />
       </div>
     </aside>

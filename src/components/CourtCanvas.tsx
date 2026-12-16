@@ -9,6 +9,7 @@ import {
 import { dist, smoothRoute } from '../engine/math';
 import { Vec2 } from '../types/basketball';
 import { clampToCourt } from '../data/courtSpecs';
+import { TRANSLATIONS, getStepDisplay } from '../i18n/translations';
 
 export const CourtCanvas: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -228,6 +229,8 @@ export const CourtCanvas: React.FC = () => {
       : 'cursor-crosshair';
 
   const activeStep = store.steps[store.activeStepIndex];
+  const t = TRANSLATIONS[store.language];
+  const stepDisplay = activeStep ? getStepDisplay(activeStep, store.language) : null;
 
   return (
     <div
@@ -245,18 +248,18 @@ export const CourtCanvas: React.FC = () => {
       />
 
       {/* Active step coaching note overlay at top-left */}
-      {activeStep && (
+      {stepDisplay && (
         <div className="pointer-events-none absolute top-3 left-3 max-w-md rounded-xl bg-slate-900/80 px-3 py-2 text-xs text-slate-200 backdrop-blur border border-slate-700/70 shadow-lg">
           <div className="flex items-center gap-2 font-bold text-amber-300">
-            <span>{activeStep.name}</span>
+            <span>{stepDisplay.name}</span>
             {store.world.phase === 'read_react' && (
               <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-300 border border-emerald-500/40">
-                Read & React Active
+                {t.readReactActive}
               </span>
             )}
           </div>
-          {activeStep.note && (
-            <p className="mt-0.5 text-[11px] leading-snug text-slate-300">{activeStep.note}</p>
+          {stepDisplay.note && (
+            <p className="mt-0.5 text-[11px] leading-snug text-slate-300">{stepDisplay.note}</p>
           )}
         </div>
       )}
@@ -266,23 +269,23 @@ export const CourtCanvas: React.FC = () => {
         {store.tool === 'select' && (
           <span>
             {store.activeStepIndex === 0
-              ? 'Step 1: Drag players to set formation · Click to assign tasks'
-              : `Step ${store.activeStepIndex + 1}: Drag any player to set their next destination`}
+              ? t.hintSelectStep1
+              : t.hintSelectStepN(store.activeStepIndex + 1)}
           </span>
         )}
         {store.tool === 'draw_run' && (
           <span className="text-amber-300">
-            Drag from a player to draw their run/dribble path for {activeStep?.name ?? 'this step'}
+            {t.hintDrawRun(stepDisplay?.name ?? '')}
           </span>
         )}
         {store.tool === 'draw_screen' && (
           <span className="text-orange-300">
-            Drag from a player to draw a screen for {activeStep?.name ?? 'this step'}
+            {t.hintDrawScreen(stepDisplay?.name ?? '')}
           </span>
         )}
         {store.tool === 'draw_pass' && (
           <span className="text-sky-300">
-            Drag from passer to teammate to link a lead pass in {activeStep?.name ?? 'this step'}
+            {t.hintDrawPass(stepDisplay?.name ?? '')}
           </span>
         )}
       </div>

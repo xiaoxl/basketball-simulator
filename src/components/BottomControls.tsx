@@ -10,11 +10,13 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useSimStore } from '../store/useSimStore';
+import { TRANSLATIONS, getStepDisplay } from '../i18n/translations';
 
 const SPEEDS = [0.5, 1, 1.5, 2];
 
 export const BottomControls: React.FC = () => {
   const {
+    language,
     isPlaying,
     playbackSpeed,
     steps,
@@ -31,29 +33,33 @@ export const BottomControls: React.FC = () => {
     deleteStep,
   } = useSimStore();
 
+  const t = TRANSLATIONS[language];
   const latestEvent = world.events[world.events.length - 1];
 
   const phaseBadge =
     world.phase === 'setup'
-      ? { label: `Step ${activeStepIndex + 1}/${steps.length}`, cls: 'bg-slate-700 text-slate-200' }
+      ? {
+          label: t.phaseSetup(activeStepIndex + 1, steps.length),
+          cls: 'bg-slate-700 text-slate-200',
+        }
       : world.phase === 'scripted'
       ? {
-          label: `Running Step ${world.currentStepIndex + 1}/${steps.length}`,
+          label: t.phaseRunning(world.currentStepIndex + 1, steps.length),
           cls: 'bg-amber-500/20 text-amber-300 border border-amber-500/40',
         }
       : world.phase === 'read_react'
       ? {
-          label: 'Read & React AI',
+          label: t.phaseReadReact,
           cls: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40',
         }
-      : { label: 'Possession End', cls: 'bg-sky-500/20 text-sky-300 border border-sky-500/40' };
+      : { label: t.phaseFinished, cls: 'bg-sky-500/20 text-sky-300 border border-sky-500/40' };
 
   return (
     <footer className="flex shrink-0 flex-col border-t border-slate-800 bg-slate-900/95">
       {/* Multi-Step Action Chain Timeline */}
       <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-800/80 bg-slate-950/60 px-3 py-1.5">
         <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-slate-500 mr-1">
-          Sequence
+          {t.sequence}
         </span>
         {steps.map((step, idx) => {
           const isCurrent =
@@ -61,6 +67,7 @@ export const BottomControls: React.FC = () => {
               ? world.currentStepIndex === idx
               : activeStepIndex === idx && world.phase !== 'read_react';
           const actionCount = Object.keys(step.actions).length;
+          const disp = getStepDisplay(step, language);
           return (
             <React.Fragment key={step.id}>
               <div
@@ -74,7 +81,7 @@ export const BottomControls: React.FC = () => {
                   onClick={() => selectStep(idx)}
                   className="flex items-center gap-1.5 cursor-pointer"
                 >
-                  <span>{step.name}</span>
+                  <span>{disp.name}</span>
                   {actionCount > 0 && (
                     <span className="rounded bg-slate-800/90 px-1 text-[10px] text-slate-400">
                       {actionCount}
@@ -87,7 +94,7 @@ export const BottomControls: React.FC = () => {
                       e.stopPropagation();
                       deleteStep(idx);
                     }}
-                    title="Delete this step"
+                    title={t.deleteStepTip}
                     className="ml-0.5 rounded p-0.5 text-slate-500 opacity-60 hover:bg-rose-500/20 hover:text-rose-300 hover:opacity-100 cursor-pointer"
                   >
                     <X className="h-3 w-3" />
@@ -102,10 +109,10 @@ export const BottomControls: React.FC = () => {
         <button
           onClick={addStep}
           className="flex shrink-0 items-center gap-1 rounded-lg border border-dashed border-slate-700 bg-slate-900/60 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 hover:bg-sky-500/10 transition cursor-pointer"
-          title="Add next chained step (auto-inherits player positions & ball holder)"
+          title={t.addStepTip}
         >
           <Plus className="h-3.5 w-3.5" />
-          Add Step
+          {t.addStep}
         </button>
 
         {simMode === 'script_then_react' && (
@@ -119,7 +126,7 @@ export const BottomControls: React.FC = () => {
               }`}
             >
               <Sparkles className="h-3 w-3" />
-              Read & React
+              {t.readAndReact}
             </div>
           </>
         )}
@@ -137,36 +144,33 @@ export const BottomControls: React.FC = () => {
             }`}
           >
             {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            {isPlaying ? 'Pause' : world.phase === 'finished' ? 'Replay' : 'Play'}
+            {isPlaying ? t.pause : world.phase === 'finished' ? t.replay : t.play}
           </button>
 
           {activeStepIndex > 0 && !isPlaying && (
             <button
               onClick={() => play(true)}
               className="flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
-              title="Run full play from Step 1"
             >
-              Play From Step 1
+              {t.playFromStep1}
             </button>
           )}
 
           <button
             onClick={() => stepSim(0.1)}
             disabled={isPlaying || world.phase === 'finished'}
-            title="Step forward 0.1s"
             className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
           >
             <StepForward className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Step</span>
+            <span className="hidden sm:inline">{t.step}</span>
           </button>
 
           <button
             onClick={() => resetSim(true)}
-            title="Reset to Step 1 starting formation"
             className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Reset</span>
+            <span className="hidden sm:inline">{t.reset}</span>
           </button>
 
           <div className="ml-1 flex items-center rounded-lg bg-slate-800 p-0.5 border border-slate-700/80">
@@ -194,7 +198,7 @@ export const BottomControls: React.FC = () => {
             {phaseBadge.label}
           </span>
           <span className="truncate text-xs text-slate-300">
-            {latestEvent?.text ?? 'Ready'}
+            {latestEvent?.text ?? t.ready}
           </span>
         </div>
 

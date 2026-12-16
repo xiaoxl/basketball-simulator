@@ -26,6 +26,7 @@ import {
   getStepStartSnapshot,
   stepWorld,
 } from '../engine/simulation';
+import { Language, TRANSLATIONS } from '../i18n/translations';
 
 function clonePlayers(players: PlayerConfig[]): PlayerConfig[] {
   return players.map((p) => ({
@@ -50,6 +51,7 @@ function cloneSteps(steps: PlayStep[]): PlayStep[] {
 }
 
 interface SimStore {
+  language: Language;
   court: CourtSpec;
   scaleOnCourtSwitch: boolean;
   unit: UnitSystem;
@@ -78,6 +80,7 @@ interface SimStore {
   showGrid: boolean;
 
   // Court & Preset
+  setLanguage: (lang: Language) => void;
   setCourtStandard: (id: CourtStandardId) => void;
   updateCustomCourt: (partial: Partial<CourtSpec>) => void;
   setScaleOnCourtSwitch: (v: boolean) => void;
@@ -130,7 +133,18 @@ const defaultCourt = COURT_SPECS.FIBA;
 const defaultPlayers = clonePlayers(defaultPreset.players);
 const defaultSteps = cloneSteps(defaultPreset.steps);
 
+function getInitialLanguage(): Language {
+  try {
+    const saved = localStorage.getItem('courtcraft-lang');
+    if (saved === 'en' || saved === 'zh') return saved;
+  } catch {
+    // ignore
+  }
+  return 'en';
+}
+
 export const useSimStore = create<SimStore>((set, get) => ({
+  language: getInitialLanguage(),
   court: defaultCourt,
   scaleOnCourtSwitch: false,
   unit: 'm',
@@ -157,6 +171,15 @@ export const useSimStore = create<SimStore>((set, get) => ({
   showOpenness: true,
   showTrails: true,
   showGrid: false,
+
+  setLanguage: (lang) => {
+    try {
+      localStorage.setItem('courtcraft-lang', lang);
+    } catch {
+      // ignore
+    }
+    set({ language: lang });
+  },
 
   setCourtStandard: (id) => {
     const state = get();
@@ -287,11 +310,12 @@ export const useSimStore = create<SimStore>((set, get) => ({
 
   addStep: () => {
     const state = get();
+    const t = TRANSLATIONS[state.language];
     const nextNum = state.steps.length + 1;
     const newStep: PlayStep = {
       id: `step-${Date.now()}`,
-      name: `${nextNum}. Next Action`,
-      note: `Step ${nextNum}: Sketch the next screen, cut, dribble, or pass from the updated positions.`,
+      name: t.newStepName(nextNum),
+      note: t.newStepNote(nextNum),
       actions: {},
     };
     const nextSteps = [...state.steps, newStep];
@@ -331,7 +355,9 @@ export const useSimStore = create<SimStore>((set, get) => ({
 
   updateStepMeta: (index, patch) => {
     const state = get();
-    const nextSteps = state.steps.map((s, i) => (i === index ? { ...s, ...patch } : s));
+    const nextSteps = state.steps.map((s, i) =>
+      i === index ? { ...s, id: `custom-${s.id}`, ...patch } : s
+    );
     set({ steps: nextSteps });
   },
 
