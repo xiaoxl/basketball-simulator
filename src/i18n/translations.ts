@@ -9,105 +9,90 @@ import {
 export type Language = 'en' | 'zh';
 
 export interface Translations {
-  appSubtitle: string;
+  playbook: string;
+  close: string;
+
+  toolMove: string;
+  toolRoute: string;
+  toolScreen: string;
+  toolPass: string;
+  toolClear: string;
+  hintMove: string;
+  hintRoute: string;
+  hintScreen: string;
+  hintPass: string;
+
+  tabPlayer: string;
+  tabDefense: string;
+  tabSteps: string;
+  tabSettings: string;
+
+  offense: string;
+  defense: string;
+  startBall: string;
+  giveBall: string;
+  noPlayer: string;
+  sectionTraits: string;
+  sectionShots: string;
+  sectionAction: string;
+  role: string;
+  matchup: string;
+  speed: string;
+  shooting: string;
+  traits: Record<keyof PlayerTraits, string>;
+  shotHint: string;
+
+  route: string;
+  routePoints: (n: number) => string;
+  routeScreen: string;
+  routeNone: string;
+  passTo: string;
+  passNone: string;
+  passNoBall: string;
+  delay: string;
+  delayHint: string;
+  clearAction: string;
+
+  formation: string;
+  coverage: string;
+  coverageManOnly: string;
+
+  addStep: string;
+  deleteStep: string;
+  afterFreestyle: string;
+  afterStop: string;
+  afterTip: string;
+  notePlaceholder: string;
+  log: string;
+
+  court: string;
+  width: string;
+  length: string;
+  arc: string;
+  keepProportions: string;
+  unit: string;
   meters: string;
   feet: string;
-  switchScaleFit: string;
-  switchTrueDist: string;
-  switchScaleTip: string;
-  exportBtn: string;
-  importBtn: string;
-  toolsHeader: string;
-  viewHeader: string;
-  toolMove: string;
-  toolMoveTip: string;
-  toolRoute: string;
-  toolRouteTip: string;
-  toolScreen: string;
-  toolScreenTip: string;
-  toolPass: string;
-  toolPassTip: string;
-  toolClear: string;
-  toolClearTip: string;
+  display: string;
   viewRoutes: string;
   viewOpen: string;
   viewMatch: string;
   viewTrails: string;
   viewGrid: string;
+  file: string;
+  exportBtn: string;
+  importBtn: string;
+  importFailed: string;
 
-  tabPlayer: string;
-  tabTactics: string;
-  tabSteps: string;
-
-  selectPlayer: string;
-  offense: string;
-  defense: string;
-  editing: string;
-  startBall: string;
-  giveBall: string;
-  actionIn: string;
-  clear: string;
-  routeLabel: string;
-  pts: string;
-  endsWithScreen: string;
-  noRouteHint: string;
-  passTargetLabel: string;
-  noScriptedPass: string;
-  leadPassTo: (pos: string, num: number) => string;
-  startDelay: string;
-  startDelayHint: string;
-  readReactRole: string;
-  manMatchup: string;
-  guardPlayer: (pos: string, num: number) => string;
-  speed: string;
-  shootingSkill: string;
-  abilities: string;
-  abilitiesHint: string;
-  shotHabits: string;
-  shotHabitsHint: string;
-  traits: Record<keyof PlayerTraits, string>;
-  passNoBallHint: string;
-
-  executionMode: string;
-  modeScriptReactTitle: string;
-  modeScriptReactDesc: string;
-  modeTeachingTitle: string;
-  modeTeachingDesc: string;
-  defenseFormation: string;
-  screenCoverage: string;
-  courtGeometry: string;
-  width: string;
-  halfCourtLength: string;
-  threePtArcRadius: string;
-
-  playSequenceBreakdown: string;
-  stepNotePlaceholder: string;
-  livePlayByPlay: string;
-
-  sequence: string;
-  addStep: string;
-  addStepTip: string;
-  deleteStepTip: string;
-  readAndReact: string;
-  readReactActive: string;
   play: string;
   pause: string;
   replay: string;
-  playFromStep1: string;
-  step: string;
-  reset: string;
-  ready: string;
-
-  phaseSetup: (cur: number, total: number) => string;
-  phaseRunning: (cur: number, total: number) => string;
-  phaseReadReact: string;
+  frame: string;
+  restart: string;
+  playSpeed: string;
+  phaseStep: (cur: number, total: number) => string;
+  phaseFreestyle: string;
   phaseFinished: string;
-
-  hintSelectStep1: string;
-  hintSelectStepN: (stepNum: number) => string;
-  hintDrawRun: (stepName: string) => string;
-  hintDrawScreen: (stepName: string) => string;
-  hintDrawPass: (stepName: string) => string;
 
   newStepName: (n: number) => string;
   newStepNote: (n: number) => string;
@@ -116,125 +101,106 @@ export interface Translations {
   offenseTasks: Record<OffenseTask, { label: string; desc: string }>;
   defenseSchemes: Record<DefenseScheme, string>;
   screenDefenses: Record<ScreenDefense, string>;
-  presetCategories: Record<string, string>;
   presetNames: Record<string, string>;
   presetSteps: Record<string, { name: string; note: string }>;
 }
 
 export const TRANSLATIONS: Record<Language, Translations> = {
   en: {
-    appSubtitle: '5v5 Half-Court Tactical Simulator',
-    meters: 'Meters',
-    feet: 'Feet',
-    switchScaleFit: 'Switch: Scale Fit',
-    switchTrueDist: 'Switch: True Dist',
-    switchScaleTip:
-      'When switching court standards, keep true physical distances or scale players proportionally',
-    exportBtn: 'Export',
-    importBtn: 'Import',
-    toolsHeader: 'Tools',
-    viewHeader: 'View',
+    playbook: 'Play',
+    close: 'Done',
+
     toolMove: 'Move',
-    toolMoveTip: 'Select & Drag Players',
     toolRoute: 'Route',
-    toolRouteTip: 'Draw Run / Cut Route',
     toolScreen: 'Screen',
-    toolScreenTip: 'Draw Screen Route',
     toolPass: 'Pass',
-    toolPassTip: 'Link Scripted Pass',
-    toolClear: 'Clear',
-    toolClearTip: 'Clear all routes & passes in current step',
-    viewRoutes: 'Routes',
-    viewOpen: 'Open',
-    viewMatch: 'Match',
-    viewTrails: 'Trails',
-    viewGrid: 'Grid',
+    toolClear: 'Clear this step',
+    hintMove: 'Drag a player to move them. Tap a player to adjust them.',
+    hintRoute: 'Drag from a player to draw a run or dribble.',
+    hintScreen: 'Drag from a player to where they set the screen.',
+    hintPass: 'Drag from the passer to a teammate.',
 
     tabPlayer: 'Player',
-    tabTactics: 'Tactics',
+    tabDefense: 'Defense',
     tabSteps: 'Steps',
+    tabSettings: 'Settings',
 
-    selectPlayer: 'Select Player',
     offense: 'Offense',
     defense: 'Defense',
-    editing: 'Editing',
-    startBall: 'Start Ball',
-    giveBall: 'Give Ball',
-    actionIn: 'Action in',
-    clear: 'Clear',
-    routeLabel: 'Route',
-    pts: 'pts',
-    endsWithScreen: 'Ends w/ Screen',
-    noRouteHint: 'None (use Route/Screen tool or drag)',
-    passTargetLabel: 'Pass Target in This Step',
-    noScriptedPass: 'No scripted pass',
-    leadPassTo: (pos, num) => `Lead pass → ${pos} (#${num})`,
-    startDelay: 'Start Delay',
-    startDelayHint: 'Delay cutting/dribbling so a teammate can set their screen first.',
-    readReactRole: 'Read & React Role (After Steps Finish)',
-    manMatchup: 'Man-to-Man Matchup',
-    guardPlayer: (pos, num) => `Guard ${pos} (#${num})`,
+    startBall: 'Starts with ball',
+    giveBall: 'Give ball',
+    noPlayer: 'Pick a player here or tap one on the court.',
+    sectionTraits: 'Skills',
+    sectionShots: 'Shooting role',
+    sectionAction: 'This step',
+    role: 'Role',
+    matchup: 'Guards',
     speed: 'Speed',
-    shootingSkill: 'Shooting (Mid / 3PT)',
-    abilities: 'Abilities',
-    shotHabits: 'Shot Selection',
-    shotHabitsHint:
-      'Priority: how much teammates look for this player. Tendency: pass first (low) or shoot first (high).',
-    abilitiesHint: 'Shape decisions and results in Read & React. Scripted steps only use speed.',
+    shooting: 'Shooting',
     traits: {
-      finishing: 'Finishing at Rim',
-      passing: 'Passing / Vision',
-      handling: 'Ball Handling',
+      finishing: 'Finishing',
+      passing: 'Passing',
+      handling: 'Handling',
       defense: 'Defense',
-      shotPriority: 'Shot Priority',
-      shotTendency: 'Shot Tendency',
+      shotPriority: 'Priority',
+      shotTendency: 'Tendency',
     },
-    passNoBallHint: 'The ball does not reach this player in this step, so the pass will be skipped.',
+    shotHint: 'Priority: how much teammates look for them. Tendency: pass first (low) or shoot first (high).',
 
-    executionMode: 'Execution Mode',
-    modeScriptReactTitle: 'Multi-Step → Read & React',
-    modeScriptReactDesc: 'Chain all scripted steps, then players freestyle, pass & shoot.',
-    modeTeachingTitle: 'Teaching Walkthrough Only',
-    modeTeachingDesc: 'Stop after the final scripted step for whiteboard coaching.',
-    defenseFormation: 'Defense Formation',
-    screenCoverage: 'Screen Coverage (Man-to-Man)',
-    courtGeometry: 'Court Geometry',
+    route: 'Route',
+    routePoints: (n) => `${n} points`,
+    routeScreen: 'ends in a screen',
+    routeNone: 'None. Draw it on the court.',
+    passTo: 'Pass to',
+    passNone: 'No pass',
+    passNoBall: 'The ball does not reach this player in this step, so the pass will be skipped.',
+    delay: 'Delay',
+    delayHint: 'Wait before starting, for example until a screen is set.',
+    clearAction: 'Clear action',
+
+    formation: 'Formation',
+    coverage: 'Against screens',
+    coverageManOnly: 'Applies to man-to-man defense.',
+
+    addStep: 'Add step',
+    deleteStep: 'Delete step',
+    afterFreestyle: 'Then freestyle',
+    afterStop: 'Then stop',
+    afterTip: 'What happens after the last step',
+    notePlaceholder: 'Coaching note',
+    log: 'Play-by-play',
+
+    court: 'Court',
     width: 'Width',
-    halfCourtLength: 'Half-Court Length',
-    threePtArcRadius: '3PT Arc Radius',
+    length: 'Length',
+    arc: '3PT arc',
+    keepProportions: 'Scale positions when switching courts',
+    unit: 'Units',
+    meters: 'Meters',
+    feet: 'Feet',
+    display: 'Show on court',
+    viewRoutes: 'Routes',
+    viewOpen: 'Openness',
+    viewMatch: 'Matchups',
+    viewTrails: 'Trails',
+    viewGrid: 'Grid',
+    file: 'Play file',
+    exportBtn: 'Export',
+    importBtn: 'Import',
+    importFailed: 'This file is not a valid play.',
 
-    playSequenceBreakdown: 'Play Sequence Breakdown',
-    stepNotePlaceholder: 'Add coaching note for this step...',
-    livePlayByPlay: 'Live Play-by-Play',
-
-    sequence: 'Sequence',
-    addStep: 'Add Step',
-    addStepTip: 'Add next chained step (auto-inherits player positions & ball holder)',
-    deleteStepTip: 'Delete this step',
-    readAndReact: 'Read & React',
-    readReactActive: 'Read & React Active',
     play: 'Play',
     pause: 'Pause',
     replay: 'Replay',
-    playFromStep1: 'Play From Step 1',
-    step: 'Step',
-    reset: 'Reset',
-    ready: 'Ready',
+    frame: 'Advance 0.1s',
+    restart: 'Back to step 1',
+    playSpeed: 'Playback speed',
+    phaseStep: (cur, total) => `Step ${cur}/${total}`,
+    phaseFreestyle: 'Freestyle',
+    phaseFinished: 'Finished',
 
-    phaseSetup: (cur, total) => `Step ${cur}/${total}`,
-    phaseRunning: (cur, total) => `Running Step ${cur}/${total}`,
-    phaseReadReact: 'Read & React AI',
-    phaseFinished: 'Possession End',
-
-    hintSelectStep1: 'Step 1: Drag players to set formation · Click to assign tasks',
-    hintSelectStepN: (n) => `Step ${n}: Drag any player to set their next destination`,
-    hintDrawRun: (name) => `Drag from a player to draw their run/dribble path for ${name}`,
-    hintDrawScreen: (name) => `Drag from a player to draw a screen for ${name}`,
-    hintDrawPass: (name) => `Drag from passer to teammate to link a lead pass in ${name}`,
-
-    newStepName: (n) => `${n}. Next Action`,
-    newStepNote: (n) =>
-      `Step ${n}: Sketch the next screen, cut, dribble, or pass from the updated positions.`,
+    newStepName: (n) => `${n}. Next action`,
+    newStepNote: () => '',
 
     courtLabels: {
       FIBA: 'FIBA',
@@ -266,14 +232,6 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       go_under: 'Go Under',
       hedge: 'Hard Hedge',
     },
-    presetCategories: {
-      'Multi-Step Chain': 'Multi-Step Chain',
-      'Pick & Roll': 'Pick & Roll',
-      Motion: 'Motion',
-      'Set Play': 'Set Play',
-      'Zone Offense': 'Zone Offense',
-      Sandbox: 'Sandbox',
-    },
     presetNames: {
       screen_catch_dribble_pass_rescreen: 'Screen → Catch → Dribble → Pass → Re-Screen',
       spread_pnr: 'Spread High Pick & Roll',
@@ -286,115 +244,100 @@ export const TRANSLATIONS: Record<Language, Translations> = {
   },
 
   zh: {
-    appSubtitle: '5v5 半场篮球战术模拟器',
-    meters: '米 (m)',
-    feet: '英尺 (ft)',
-    switchScaleFit: '切场: 比例适配',
-    switchTrueDist: '切场: 真实距离',
-    switchScaleTip: '切换球场规格时，保持真实物理距离（对比空间）或按比例缩放站位',
-    exportBtn: '导出',
-    importBtn: '导入',
-    toolsHeader: '工具',
-    viewHeader: '显示',
-    toolMove: '拖动',
-    toolMoveTip: '选择并拖动球员',
-    toolRoute: '路线',
-    toolRouteTip: '手画跑位 / 运球路线',
+    playbook: '战术',
+    close: '完成',
+
+    toolMove: '移动',
+    toolRoute: '跑位',
     toolScreen: '掩护',
-    toolScreenTip: '手画掩护路线 (T字端)',
     toolPass: '传球',
-    toolPassTip: '连线预设传球',
-    toolClear: '清空',
-    toolClearTip: '清空当前步骤的所有路线与传球',
+    toolClear: '清空本步',
+    hintMove: '拖动球员改变站位，点一下球员可调整能力。',
+    hintRoute: '从球员身上拖出跑位或运球路线。',
+    hintScreen: '从球员身上拖到掩护位置。',
+    hintPass: '从传球人拖到接球队友。',
+
+    tabPlayer: '球员',
+    tabDefense: '防守',
+    tabSteps: '步骤',
+    tabSettings: '设置',
+
+    offense: '进攻',
+    defense: '防守',
+    startBall: '开局持球',
+    giveBall: '设为持球',
+    noPlayer: '在这里或球场上点选一名球员。',
+    sectionTraits: '能力',
+    sectionShots: '出手',
+    sectionAction: '本步动作',
+    role: '角色',
+    matchup: '盯防',
+    speed: '速度',
+    shooting: '投篮',
+    traits: {
+      finishing: '终结',
+      passing: '传球',
+      handling: '控球',
+      defense: '防守',
+      shotPriority: '出手权',
+      shotTendency: '出手倾向',
+    },
+    shotHint: '出手权：队友多想把球交给他。出手倾向：低为先传，高为先投。',
+
+    route: '路线',
+    routePoints: (n) => `${n} 个点`,
+    routeScreen: '终点做掩护',
+    routeNone: '无，可在球场上画',
+    passTo: '传给',
+    passNone: '不传球',
+    passNoBall: '这一步球不会到该球员手上，这次传球会被跳过。',
+    delay: '延迟',
+    delayHint: '等一会儿再启动，比如等队友站好掩护。',
+    clearAction: '清除动作',
+
+    formation: '阵型',
+    coverage: '应对掩护',
+    coverageManOnly: '只在人盯人时生效。',
+
+    addStep: '加一步',
+    deleteStep: '删除这一步',
+    afterFreestyle: '之后自由发挥',
+    afterStop: '之后停下',
+    afterTip: '最后一步跑完后做什么',
+    notePlaceholder: '讲解要点',
+    log: '回合记录',
+
+    court: '球场',
+    width: '宽度',
+    length: '长度',
+    arc: '三分线',
+    keepProportions: '换球场时按比例缩放站位',
+    unit: '单位',
+    meters: '米',
+    feet: '英尺',
+    display: '球场上显示',
     viewRoutes: '路线',
     viewOpen: '空位',
     viewMatch: '对位',
     viewTrails: '轨迹',
     viewGrid: '网格',
+    file: '战术文件',
+    exportBtn: '导出',
+    importBtn: '导入',
+    importFailed: '这个文件不是有效的战术。',
 
-    tabPlayer: '球员',
-    tabTactics: '战术',
-    tabSteps: '步骤',
-
-    selectPlayer: '选择球员',
-    offense: '进攻',
-    defense: '防守',
-    editing: '当前编辑',
-    startBall: '初始持球',
-    giveBall: '设为持球',
-    actionIn: '本步动作：',
-    clear: '清除',
-    routeLabel: '当前路线',
-    pts: '点',
-    endsWithScreen: '终点设掩护',
-    noRouteHint: '无（切换路线/掩护工具或直接拖动）',
-    passTargetLabel: '本步预设传球目标',
-    noScriptedPass: '无预设传球',
-    leadPassTo: (pos, num) => `提前量传球 → ${pos} (#${num})`,
-    startDelay: '延迟启动',
-    startDelayHint: '设置延迟秒数，等队友先跑到位做掩护后再借掩护启动。',
-    readReactRole: '后续自由发挥角色（Read & React）',
-    manMatchup: '盯人防守对位',
-    guardPlayer: (pos, num) => `盯防 ${pos} (#${num})`,
-    speed: '移动速度',
-    shootingSkill: '投篮（中距离 / 三分）',
-    abilities: '球员能力',
-    shotHabits: '出手分配',
-    shotHabitsHint: '出手权：队友多想把球交给他。出手倾向：拿球后先传（低）还是先投（高）。',
-    abilitiesHint: '影响自由发挥时的选择和结果；编排好的步骤只受速度影响。',
-    traits: {
-      finishing: '篮下终结',
-      passing: '传球视野',
-      handling: '控球突破',
-      defense: '防守能力',
-      shotPriority: '出手权',
-      shotTendency: '出手倾向',
-    },
-    passNoBallHint: '这一步球不会到该球员手上，这次传球会被跳过。',
-
-    executionMode: '执行模式',
-    modeScriptReactTitle: '多步战术 → 自由发挥',
-    modeScriptReactDesc: '先按编排的多步连续路线跑位，结束后自动转入 Read & React 自由进攻。',
-    modeTeachingTitle: '仅战术教学演示',
-    modeTeachingDesc: '跑完最后一步编排动作即停下，适合白板讲解。',
-    defenseFormation: '防守阵型',
-    screenCoverage: '挡拆防守策略（盯人）',
-    courtGeometry: '球场几何尺寸',
-    width: '球场宽度',
-    halfCourtLength: '半场长度',
-    threePtArcRadius: '三分弧半径',
-
-    playSequenceBreakdown: '连续战术分步讲解',
-    stepNotePlaceholder: '输入这一步的战术讲解要点...',
-    livePlayByPlay: '实时回合战报',
-
-    sequence: '连续步骤',
-    addStep: '添加下一步',
-    addStepTip: '添加下一步连续动作（自动继承上一步终点站位和持球人）',
-    deleteStepTip: '删除该步骤',
-    readAndReact: '自由发挥',
-    readReactActive: '自由发挥中',
     play: '播放',
     pause: '暂停',
     replay: '重播',
-    playFromStep1: '从第1步连播',
-    step: '单步',
-    reset: '重置',
-    ready: '就绪',
-
-    phaseSetup: (cur, total) => `第 ${cur}/${total} 步`,
-    phaseRunning: (cur, total) => `执行第 ${cur}/${total} 步`,
-    phaseReadReact: 'Read & React 自由发挥',
+    frame: '前进 0.1 秒',
+    restart: '回到第 1 步',
+    playSpeed: '播放速度',
+    phaseStep: (cur, total) => `第 ${cur}/${total} 步`,
+    phaseFreestyle: '自由发挥',
     phaseFinished: '回合结束',
 
-    hintSelectStep1: '第 1 步：拖动任意球员摆放站位 · 单击编辑任务',
-    hintSelectStepN: (n) => `第 ${n} 步：直接拖动球员即可设定本步目标位置`,
-    hintDrawRun: (name) => `按住球员拖出本步的跑位/运球路线（${name}）`,
-    hintDrawScreen: (name) => `按住球员拖出掩护路线（${name}）`,
-    hintDrawPass: (name) => `从传球人拖向队友，建立本步提前量传球（${name}）`,
-
     newStepName: (n) => `${n}. 后续动作`,
-    newStepNote: (n) => `第 ${n} 步：在最新站位基础上继续画掩护、跑位、运球或传球。`,
+    newStepNote: () => '',
 
     courtLabels: {
       FIBA: 'FIBA',
@@ -405,40 +348,32 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       CUSTOM: '自定义',
     },
     offenseTasks: {
-      ball_handler: { label: '持球核心 (Ball Handler)', desc: '主控发起进攻，突破或分球' },
-      screener_roll: { label: '掩护顺下 (Roll)', desc: '做完掩护后迅速切向篮筐' },
-      screener_pop: { label: '掩护外弹 (Pop)', desc: '做完掩护后弹至三分线外' },
-      spot_up: { label: '定点射手 (Spot-Up)', desc: '拉满三分空间并寻找空位漂移' },
-      cutter: { label: '无球空切 (Cutter)', desc: '寻找防守盲区反跑切入禁区' },
-      post_up: { label: '低位/高位要位 (Post)', desc: '在油漆区边缘卡位策应或单打' },
-      freestyle: { label: '自由发挥 (Read & React)', desc: '根据场空间和防守动态补位' },
+      ball_handler: { label: '持球核心', desc: '主控发起进攻，突破或分球' },
+      screener_roll: { label: '掩护后顺下', desc: '做完掩护后迅速切向篮筐' },
+      screener_pop: { label: '掩护后外弹', desc: '做完掩护后弹至三分线外' },
+      spot_up: { label: '定点射手', desc: '拉满三分空间并寻找空位漂移' },
+      cutter: { label: '无球空切', desc: '寻找防守盲区反跑切入禁区' },
+      post_up: { label: '低位要位', desc: '在油漆区边缘卡位策应或单打' },
+      freestyle: { label: '自由发挥', desc: '根据场空间和防守动态补位' },
     },
     defenseSchemes: {
-      man_to_man: '人盯人 (Man)',
+      man_to_man: '人盯人',
       zone_2_3: '2-3 联防',
       zone_3_2: '3-2 联防',
-      box_and_1: 'Box-and-1',
+      box_and_1: '四联一盯',
     },
     screenDefenses: {
-      drop: '沉退护筐 (Drop)',
-      switch: '无限换防 (Switch)',
-      fight_over: '挤过追防 (Fight Over)',
-      go_under: '绕过掩护 (Go Under)',
-      hedge: '延误夹击 (Hedge)',
-    },
-    presetCategories: {
-      'Multi-Step Chain': '多步连续',
-      'Pick & Roll': '挡拆战术',
-      Motion: '动态进攻',
-      'Set Play': '落位战术',
-      'Zone Offense': '破联防',
-      Sandbox: '自由画板',
+      drop: '沉退护筐',
+      switch: '换防',
+      fight_over: '挤过掩护',
+      go_under: '绕过掩护',
+      hedge: '延误上提',
     },
     presetNames: {
       screen_catch_dribble_pass_rescreen: '掩护 → 兜出接球 → 运球传球 → 再设掩护',
-      spread_pnr: '高位拉开挡拆 (Spread PnR)',
-      horns_set: '牛角双高位战术 (Horns)',
-      five_out_motion: '五外传切动态进攻 (5-Out)',
+      spread_pnr: '高位拉开挡拆',
+      horns_set: '牛角双高位战术',
+      five_out_motion: '五外传切动态进攻',
       zone_buster_23: '破 2-3 联防高低位配合',
       blank_sandbox: '空白画板（自由编排）',
     },
@@ -457,7 +392,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       },
       'step-4': {
         name: '4. 再设掩护 & 自由发挥',
-        note: 'SG 传完球立刻冲向左侧给 PG 设反掩护（Flare Screen），随后全员转入 Read & React 自由发挥！',
+        note: 'SG 传完球立刻冲向左侧给 PG 设反掩护，随后全员转入自由发挥。',
       },
       'pnr-1': {
         name: '1. 提上掩护 & 突破',
@@ -465,7 +400,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       },
       'pnr-2': {
         name: '2. 顺下 & 阅读防守',
-        note: 'C 顺下直插篮筐，PG 压迫防线，随后进入 Read & React 判断传顺下或分底角三分。',
+        note: 'C 顺下直插篮筐，PG 压迫防线，随后自由发挥，判断传顺下或分底角三分。',
       },
       'horns-1': {
         name: '1. 肘区掩护 & 外弹',
@@ -493,7 +428,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       },
       'custom-1': {
         name: '1. 起手动作',
-        note: '画出第 1 步的跑位、掩护或传球，然后点击下方「+ 添加下一步」即可编排连续动作。',
+        note: '画出第 1 步的跑位、掩护或传球，再点「加一步」继续编排。',
       },
     },
   },

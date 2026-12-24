@@ -1,26 +1,140 @@
 @import "tailwindcss";
 
+/*
+ * Three layouts, one component tree:
+ *   default  phone / portrait tablet: court on top, controls below
+ *   side     landscape phone / small tablet: court left, controls right
+ *   desk     desktop: court left, panel always open on the right
+ */
+@custom-variant desk (@media (min-width: 1024px) and (min-height: 501px));
+@custom-variant side {
+  @media (orientation: landscape) and (max-width: 1023.98px),
+    (orientation: landscape) and (max-height: 500.98px) {
+    @slot;
+  }
+}
+
+/* Phones too short to show the full court next to every control */
+@custom-variant short (@media (orientation: portrait) and (max-height: 640px));
+
 @layer base {
   html,
   body,
   #root {
     height: 100%;
     overflow: hidden;
+    overscroll-behavior: none;
+  }
+  button,
+  select {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-amber-400);
+    outline-offset: 1px;
   }
 }
 
-/* Custom subtle scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+.app-grid {
+  display: grid;
+  height: 100dvh;
+  grid-template: "header" auto "court" minmax(0, 1fr) "main" auto "tabs" auto "play" auto / minmax(0, 1fr);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  @variant side {
+    grid-template:
+      "court header" auto
+      "court main" minmax(0, 1fr)
+      "court tabs" auto
+      "court play" auto / minmax(0, 1fr) minmax(300px, 42%);
+  }
+  @variant desk {
+    grid-template:
+      "header header" auto
+      "court tabs" auto
+      "court panel" minmax(0, 1fr)
+      "edit panel" auto
+      "play panel" auto / minmax(0, 1fr) 320px;
+  }
 }
-::-webkit-scrollbar-track {
+
+@utility area-header {
+  grid-area: header;
+}
+@utility area-court {
+  grid-area: court;
+}
+@utility area-main {
+  grid-area: main;
+}
+@utility area-edit {
+  grid-area: edit;
+}
+@utility area-panel {
+  grid-area: panel;
+}
+@utility area-tabs {
+  grid-area: tabs;
+}
+@utility area-play {
+  grid-area: play;
+}
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Range slider with a thumb large enough for a finger; vertical swipes still scroll the panel */
+.slider {
+  appearance: none;
+  height: 2.5rem;
   background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.45);
+  touch-action: pan-y;
+  cursor: pointer;
+
+  &::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(
+      to right,
+      var(--color-amber-500) var(--fill),
+      var(--color-slate-700) var(--fill)
+    );
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 22px;
+    height: 22px;
+    margin-top: -9px;
+    border-radius: 50%;
+    background: white;
+    @variant desk {
+      width: 16px;
+      height: 16px;
+      margin-top: -6px;
+    }
+  }
+  &::-moz-range-track {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--color-slate-700);
+  }
+  &::-moz-range-progress {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--color-amber-500);
+  }
+  &::-moz-range-thumb {
+    width: 20px;
+    height: 20px;
+    border: 0;
+    border-radius: 50%;
+    background: white;
+  }
 }

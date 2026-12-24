@@ -5,6 +5,7 @@ A fast, pure-frontend web application for designing, teaching, and simulating 5v
 ## Features
 
 - **Multi-Standard Court Geometry**: Switch seamlessly between **FIBA**, **NBA**, **NCAA**, **High School (NFHS)**, **FIBA 3x3**, or **Custom** dimensions, with accurate 3-point arcs, corner distances, and paint sizes (Meters & Feet supported).
+- **Works on Any Screen**: Desktop keeps the settings panel beside the court; on phones and tablets it folds away and opens when you tap a player or a tab, in portrait or landscape.
 - **Direct Mouse & Touch Controls**: Powered by Pointer Events — drag any player directly on the court, click to assign offensive tasks or defensive matchups, and sketch run routes, screens, or scripted passes.
 - **Multi-Step Chained Actions → Read & React**: Chain unlimited sequential steps (e.g. *Screen → Pop & Catch Lead Pass → Dribble → Pass → Re-Screen*) on the bottom timeline with per-player start delays and automatic position/ball inheritance, then seamlessly transition into autonomous Read & React basketball.
 - **Defensive Schemes & Screen Coverages**: Test plays against **Man-to-Man** (with **Drop**, **Switch**, **Fight Over**, **Go Under**, and **Hard Hedge** screen coverages), **2-3 Zone**, **3-2 Zone**, and **Box-and-1**.

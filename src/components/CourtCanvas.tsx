@@ -9,7 +9,6 @@ import {
 import { dist, smoothRoute } from '../engine/math';
 import { Vec2 } from '../types/basketball';
 import { clampToCourt } from '../data/courtSpecs';
-import { TRANSLATIONS, getStepDisplay } from '../i18n/translations';
 
 export const CourtCanvas: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -23,7 +22,10 @@ export const CourtCanvas: React.FC = () => {
   const activePlayerIdRef = useRef<string | null>(null);
   const draftRouteRef = useRef<Vec2[] | null>(null);
 
-  const store = useSimStore();
+  const tool = useSimStore((s) => s.tool);
+  /** On phones the open panel leaves little height: crop the backcourt nobody is using. */
+  const visibleLengthRef = useRef<number | undefined>(undefined);
+  const pressRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -67,6 +69,12 @@ export const CourtCanvas: React.FC = () => {
           ctx.save();
           ctx.scale(dpr, dpr);
           const fresh = useSimStore.getState();
+          if (dragModeRef.current === 'none') {
+            // Held still during a drag so the court does not rescale under the finger
+            const farthest = Math.max(...fresh.world.players.map((p) => p.pos.y));
+            visibleLengthRef.current =
+              fresh.panelOpen && size.height < 420 ? Math.max(10, farthest + 0.8) : undefined;
+          }
           const draftType =
             fresh.tool === 'draw_screen'
               ? 'screen'
@@ -92,6 +100,8 @@ export const CourtCanvas: React.FC = () => {
             showGrid: fresh.showGrid,
             unit: fresh.unit,
             isSimRunning: fresh.isPlaying,
+            language: fresh.language,
+            visibleLength: visibleLengthRef.current,
           });
           ctx.restore();
         }
@@ -110,20 +120,21 @@ export const CourtCanvas: React.FC = () => {
     const rect = canvas.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
-    const tf = tfRef.current ?? computeCourtTransform(size.width, size.height, store.court);
+    const tf = tfRef.current ?? computeCourtTransform(size.width, size.height, useSimStore.getState().court);
     return screenToCourt(px, py, tf);
   };
 
+  /** Finds the closest player. Small courts get a hit area no smaller than a fingertip. */
   const findPlayerAt = (
     courtPos: Vec2,
-    hitRadiusMeters = 0.65,
+    radiusMeters = 0.65,
     offenseOnly = false
   ): string | null => {
     const players = useSimStore
       .getState()
       .world.players.filter((p) => !offenseOnly || p.team === 'offense');
     let closest: string | null = null;
-    let bestD = hitRadiusMeters;
+    let bestD = Math.max(radiusMeters, 24 / (tfRef.current?.scale ?? 40));
     for (const p of players) {
       const d = dist(p.pos, courtPos);
       if (d < bestD) {
@@ -139,7 +150,9 @@ export const CourtCanvas: React.FC = () => {
     if (!courtPos) return;
 
     const canvas = canvasRef.current;
+    if (!e.isPrimary) return; // ignore extra fingers
     canvas?.setPointerCapture(e.pointerId);
+    pressRef.current = { x: e.clientX, y: e.clientY };
 
     const s = useSimStore.getState();
     const hitId = findPlayerAt(courtPos, 0.72, s.tool === 'draw_pass');
@@ -152,6 +165,7 @@ export const CourtCanvas: React.FC = () => {
         activePlayerIdRef.current = hitId;
       } else {
         s.selectPlayer(null);
+        s.closePanel();
       }
       return;
     }
@@ -176,8 +190,10 @@ export const CourtCanvas: React.FC = () => {
     if (!courtPos) return;
 
     const s = useSimStore.getState();
+    if (!e.isPrimary) return;
 
     if (dragModeRef.current === 'none') {
+      if (e.pointerType === 'touch') return;
       const hitId = findPlayerAt(courtPos, 0.65);
       if (hitId !== hoveredPlayerId) {
         setHoveredPlayerId(hitId);
@@ -186,6 +202,10 @@ export const CourtCanvas: React.FC = () => {
     }
 
     if (dragModeRef.current === 'move_player' && activePlayerIdRef.current) {
+      // A tap always wobbles a little; only a real drag moves the player
+      const press = pressRef.current;
+      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 8) return;
+      pressRef.current = null;
       s.movePlayerInActiveStep(activePlayerIdRef.current, courtPos);
       return;
     }
@@ -199,7 +219,8 @@ export const CourtCanvas: React.FC = () => {
     }
   };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>, finished: boolean) => {
+    if (!e.isPrimary) return;
     const canvas = canvasRef.current;
     if (canvas?.hasPointerCapture(e.pointerId)) {
       canvas.releasePointerCapture(e.pointerId);
@@ -207,7 +228,12 @@ export const CourtCanvas: React.FC = () => {
 
     const s = useSimStore.getState();
 
-    if (dragModeRef.current === 'draw_route' && activePlayerIdRef.current && draftRouteRef.current) {
+    if (finished && dragModeRef.current === 'move_player' && pressRef.current) {
+      s.openPanel('player'); // tapped, not dragged
+    }
+    pressRef.current = null;
+
+    if (finished && dragModeRef.current === 'draw_route' && activePlayerIdRef.current && draftRouteRef.current) {
       const fromId = activePlayerIdRef.current;
       const pts = draftRouteRef.current;
 
@@ -229,73 +255,23 @@ export const CourtCanvas: React.FC = () => {
   };
 
   const cursorClass =
-    store.tool === 'select'
+    tool === 'select'
       ? hoveredPlayerId
         ? 'cursor-grab active:cursor-grabbing'
         : 'cursor-default'
       : 'cursor-crosshair';
 
-  const activeStep = store.steps[store.activeStepIndex];
-  const t = TRANSLATIONS[store.language];
-  const stepDisplay = activeStep ? getStepDisplay(activeStep, store.language) : null;
-
   return (
-    <div
-      ref={containerRef}
-      className="relative flex-1 h-full w-full overflow-hidden bg-slate-950 select-none"
-    >
+    <div ref={containerRef} className="area-court relative min-h-0 min-w-0 overflow-hidden select-none">
       <canvas
         ref={canvasRef}
         style={{ width: size.width, height: size.height, touchAction: 'none' }}
-        className={`block ${cursorClass}`}
+        className={`absolute inset-0 block ${cursorClass}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerUp={(e) => handlePointerUp(e, true)}
+        onPointerCancel={(e) => handlePointerUp(e, false)}
       />
-
-      {/* Active step coaching note overlay at top-left */}
-      {stepDisplay && (
-        <div className="pointer-events-none absolute top-3 left-3 max-w-md rounded-xl bg-slate-900/80 px-3 py-2 text-xs text-slate-200 backdrop-blur border border-slate-700/70 shadow-lg">
-          <div className="flex items-center gap-2 font-bold text-amber-300">
-            <span>{stepDisplay.name}</span>
-            {store.world.phase === 'read_react' && (
-              <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] text-emerald-300 border border-emerald-500/40">
-                {t.readReactActive}
-              </span>
-            )}
-          </div>
-          {stepDisplay.note && (
-            <p className="mt-0.5 text-[11px] leading-snug text-slate-300">{stepDisplay.note}</p>
-          )}
-        </div>
-      )}
-
-      {/* Floating hint pill */}
-      <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-full bg-slate-900/80 px-3 py-1.5 text-xs text-slate-300 backdrop-blur border border-slate-800">
-        {store.tool === 'select' && (
-          <span>
-            {store.activeStepIndex === 0
-              ? t.hintSelectStep1
-              : t.hintSelectStepN(store.activeStepIndex + 1)}
-          </span>
-        )}
-        {store.tool === 'draw_run' && (
-          <span className="text-amber-300">
-            {t.hintDrawRun(stepDisplay?.name ?? '')}
-          </span>
-        )}
-        {store.tool === 'draw_screen' && (
-          <span className="text-orange-300">
-            {t.hintDrawScreen(stepDisplay?.name ?? '')}
-          </span>
-        )}
-        {store.tool === 'draw_pass' && (
-          <span className="text-sky-300">
-            {t.hintDrawPass(stepDisplay?.name ?? '')}
-          </span>
-        )}
-      </div>
     </div>
   );
 };

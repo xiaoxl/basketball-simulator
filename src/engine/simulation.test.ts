@@ -61,8 +61,8 @@ describe('switch coverage', () => {
             expect(new Set(targets).size).toBe(5);
           },
         });
-        const n = events.filter((e) => e.text.startsWith('Defense switches')).length;
-        const screens = events.filter((e) => / sets (a ball )?screen/.test(e.text)).length;
+        const n = events.filter((e) => e.key === 'switch').length;
+        const screens = events.filter((e) => e.key === 'screen').length;
         expect(n).toBeLessThanOrEqual(screens);
         switches += n;
       }
@@ -82,7 +82,7 @@ describe('scripted passes', () => {
     const { world, events } = run(play, teach);
     expect(world.phase).toBe('finished');
     expect(world.ball.holderId).toBe('o1');
-    expect(events.some((e) => e.text.includes('pass skipped'))).toBe(true);
+    expect(events.some((e) => e.key === 'pass_skipped')).toBe(true);
     expect(holderAfter(play)).toBe('o1');
   });
 

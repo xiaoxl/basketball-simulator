@@ -30,4 +30,12 @@ describe('store', () => {
       shotTendency: 0.8,
     });
   });
+
+  it('folds the panel away when playing starts', () => {
+    store().openPanel('defense');
+    expect(store()).toMatchObject({ panelTab: 'defense', panelOpen: true });
+    store().play();
+    expect(store()).toMatchObject({ isPlaying: true, panelOpen: false });
+    store().pause();
+  });
 });

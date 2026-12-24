@@ -1,9 +1,9 @@
 import React, { useEffect } from 'react';
 import { TopBar } from './components/TopBar';
-import { LeftToolbar } from './components/LeftToolbar';
 import { CourtCanvas } from './components/CourtCanvas';
-import { RightInspector } from './components/RightInspector';
-import { BottomControls } from './components/BottomControls';
+import { EditDock } from './components/EditDock';
+import { Panel } from './components/panel/Panel';
+import { PlayBar } from './components/PlayBar';
 import { useSimStore } from './store/useSimStore';
 
 export const App: React.FC = () => {
@@ -29,14 +29,12 @@ export const App: React.FC = () => {
   }, []);
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-slate-950 text-slate-100 overflow-hidden">
+    <div className="app-grid bg-slate-950 text-slate-100">
       <TopBar />
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <LeftToolbar />
-        <CourtCanvas />
-        <RightInspector />
-      </div>
-      <BottomControls />
+      <CourtCanvas />
+      <EditDock />
+      <Panel />
+      <PlayBar />
     </div>
   );
 };

@@ -131,7 +131,6 @@ export function createInitialWorld(
   });
 
   const holder = players.find((p) => p.hasBall) ?? players[0];
-  const stepName = steps[clampedStep]?.name ?? 'Step 1';
   return {
     time: 0,
     phase: 'setup',
@@ -152,7 +151,7 @@ export function createInitialWorld(
     events: [
       {
         time: 0,
-        text: `Ready at ${stepName} — drag players, chain steps, or press Play.`,
+        key: 'ready',
         type: 'info',
       },
     ],
@@ -230,7 +229,7 @@ export function stepWorld(
   if (world.phase === 'setup') {
     world.phase = steps.length > 0 ? 'scripted' : 'read_react';
     if (steps[world.currentStepIndex]) {
-      pushEvent(world, `Executing ${steps[world.currentStepIndex].name}`, 'mode');
+      pushEvent(world, { key: 'step', step: world.currentStepIndex + 1 }, 'mode');
     }
   }
 
@@ -295,9 +294,7 @@ export function stepWorld(
         };
         pushEvent(
           world,
-          made
-            ? `SWISH! ${shooter?.position ?? 'Offense'} scores +${points}!`
-            : `Rim out! ${shooter?.position ?? 'Offense'} misses the ${points}PT attempt.`,
+          { key: made ? 'made' : 'missed', who: shooter?.position, points },
           made ? 'shot_make' : 'shot_miss'
         );
         return;
@@ -392,7 +389,7 @@ export function stepWorld(
                 p.screenSwitched = false;
                 p.screenHoldLeft = 0.85;
                 p.actionLabel = 'Screen!';
-                pushEvent(world, `${p.position} sets screen (${activeStep.name})`, 'screen');
+                pushEvent(world, { key: 'screen', who: p.position }, 'screen');
               } else {
                 p.actionLabel = 'Set';
               }
@@ -455,7 +452,7 @@ export function stepWorld(
       if (stepCompleted && world.stepElapsed >= 0.25) {
         for (const o of offense) {
           if (activeStep.actions[o.id]?.passToId && !o.stepPassSent) {
-            pushEvent(world, `${o.position}'s pass skipped: no ball or no valid target`, 'info');
+            pushEvent(world, { key: 'pass_skipped', who: o.position });
           }
         }
         const nextIdx = world.currentStepIndex + 1;
@@ -469,7 +466,7 @@ export function stepWorld(
             o.screenHoldLeft = 0;
             o.isScreening = false;
           }
-          pushEvent(world, `Next → ${steps[nextIdx].name}`, 'mode');
+          pushEvent(world, { key: 'step', step: nextIdx + 1 }, 'mode');
         } else {
           if (simMode === 'script_then_react') {
             world.phase = 'read_react';
@@ -480,10 +477,10 @@ export function stepWorld(
               o.aiTarget = null;
               o.decisionCooldown = 0.2;
             }
-            pushEvent(world, 'All steps complete → Read & React freestyle active!', 'mode');
+            pushEvent(world, { key: 'freestyle' }, 'mode');
           } else {
             world.phase = 'finished';
-            pushEvent(world, 'Teaching walkthrough complete.', 'mode');
+            pushEvent(world, { key: 'walkthrough_done' }, 'mode');
           }
         }
       }
@@ -592,7 +589,7 @@ export function stepWorld(
         screenerDef.defendTargetId = oldTarget;
         d.actionLabel = 'Switch!';
         screenerDef.actionLabel = 'Switch!';
-        pushEvent(world, `Defense switches (${d.position} ↔ ${screenerDef.position})`, 'screen');
+        pushEvent(world, { key: 'switch', who: d.position, to: screenerDef.position }, 'screen');
         targetPos = add(screenerBlocking.pos, scale(toHoop, 1.1));
       } else if (screenDefense === 'go_under') {
         d.actionLabel = 'Go Under';

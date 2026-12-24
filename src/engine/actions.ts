@@ -1,14 +1,14 @@
 import { clampToCourt, getHoopPos } from '../data/courtSpecs';
-import { CourtSpec, PlayerRuntime, SimWorld, Vec2 } from '../types/basketball';
+import { CourtSpec, PlayerRuntime, SimEvent, SimWorld, Vec2 } from '../types/basketball';
 import { add, dist, normalize, scale, sub } from './math';
 import { RIM_RANGE, ShotLook } from './traits';
 
 export function pushEvent(
   world: SimWorld,
-  text: string,
-  type: SimWorld['events'][number]['type'] = 'info'
+  event: Omit<SimEvent, 'time' | 'type'>,
+  type: SimEvent['type'] = 'info'
 ) {
-  world.events.push({ time: world.time, text, type });
+  world.events.push({ time: world.time, type, ...event });
   if (world.events.length > 50) {
     world.events.shift();
   }
@@ -82,7 +82,7 @@ export function initiatePass(
     progress: 0,
     duration: Math.max(0.26, Math.min(0.8, d / 14.0)),
   };
-  pushEvent(world, `${passer.position} passes to ${receiver.position}`, 'pass');
+  pushEvent(world, { key: 'pass', who: passer.position, to: receiver.position }, 'pass');
 }
 
 export function initiateShot(
@@ -108,11 +108,12 @@ export function initiateShot(
     duration: Math.max(0.55, Math.min(1.15, 0.45 + d * 0.085)),
     shotWillMake: world.rng() < look.makeProb,
   };
-  pushEvent(
-    world,
-    `${shooter.position} shoots ${look.points}PT (${Math.round(look.makeProb * 100)}% look)`,
-    'info'
-  );
+  pushEvent(world, {
+    key: 'shot',
+    who: shooter.position,
+    points: look.points,
+    percent: Math.round(look.makeProb * 100),
+  });
 }
 
 /** Ends the possession with the ball lost. */
@@ -135,7 +136,7 @@ export function endWithTurnover(
   world.turnover = { kind, by: stealer?.position };
   pushEvent(
     world,
-    stealer ? `Turnover: ${stealer.position} steals the ball!` : 'Turnover: shot clock violation.',
+    { key: kind, who: stealer?.position },
     'turnover'
   );
 }

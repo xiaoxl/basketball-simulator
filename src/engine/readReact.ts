@@ -296,7 +296,7 @@ function stepOffBall(ctx: Ctx, p: PlayerRuntime): void {
         p.screenHoldLeft = SCREEN_HOLD;
         p.screenCooldown = 6;
         p.actionLabel = 'Screen!';
-        pushEvent(world, `${p.position} sets a ball screen for ${holder.position}`, 'screen');
+        pushEvent(world, { key: 'screen', who: p.position, to: holder.position }, 'screen');
         return;
       }
     }

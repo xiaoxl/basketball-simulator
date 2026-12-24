@@ -1,3 +1,5 @@
+import { actionText, resultText } from '../i18n/gameText';
+import type { Language } from '../i18n/translations';
 import {
   CourtSpec,
   PlayerConfig,
@@ -43,24 +45,30 @@ export interface RenderOptions {
   showGrid: boolean;
   unit: UnitSystem;
   isSimRunning: boolean;
+  language: Language;
+  visibleLength?: number;
 }
 
 export function computeCourtTransform(
   canvasWidth: number,
   canvasHeight: number,
-  court: CourtSpec
+  court: CourtSpec,
+  /** Meters from the baseline that must fit; less than the half-court crops the far end */
+  visibleLength = court.halfLength
 ): CourtTransform {
-  const padX = 28;
-  const padTop = 26;
-  const padBottom = 34;
+  // Small screens give the space to the court rather than to margins
+  const padX = canvasWidth < 640 ? 10 : 24;
+  const padTop = padX;
+  const padBottom = padX;
   const availW = Math.max(100, canvasWidth - padX * 2);
   const availH = Math.max(100, canvasHeight - padTop - padBottom);
 
-  const scale = Math.min(availW / court.width, availH / court.halfLength);
+  const shown = Math.min(visibleLength, court.halfLength);
+  const scale = Math.min(availW / court.width, availH / shown);
   const courtWidthPx = court.width * scale;
   const courtHeightPx = court.halfLength * scale;
   const courtLeftPx = (canvasWidth - courtWidthPx) / 2;
-  const courtTopPx = (canvasHeight - courtHeightPx) / 2;
+  const courtTopPx = Math.max(padTop, (canvasHeight - courtHeightPx) / 2);
 
   // Baseline at the top (y = 0 at courtTopPx), half-court line at bottom (y = halfLength)
   return {
@@ -575,8 +583,9 @@ function drawPlayers(
   tf: CourtTransform,
   options: RenderOptions
 ) {
-  const { world, selectedPlayerId, hoveredPlayerId, showOpenness, court, unit } = options;
-  const radius = Math.max(15, Math.min(22, tf.scale * 0.44));
+  const { world, selectedPlayerId, hoveredPlayerId, showOpenness, court, unit, language } = options;
+  const compact = tf.scale < 32;
+  const radius = Math.max(13, Math.min(22, tf.scale * 0.44));
 
   for (const p of world.players) {
     const scr = courtToScreen(p.pos, tf);
@@ -657,8 +666,9 @@ function drawPlayers(
     ctx.restore();
 
     // Status pill under player (when active or selected)
-    const label = p.actionLabel || (p.inReadReact ? 'Read & React' : '');
-    if (label) {
+    // On small courts only the ones that matter are labelled, so players stay readable
+    const label = actionText(p.actionLabel, language);
+    if (label && (!compact || isSelected || p.hasBall || p.isScreening)) {
       ctx.save();
       ctx.font = '600 10px system-ui, sans-serif';
       const w = ctx.measureText(label).width + 10;
@@ -676,7 +686,7 @@ function drawPlayers(
     }
 
     // Distance to hoop tooltip for selected player
-    if (isSelected) {
+    if (isSelected && !compact) {
       const d = dist(p.pos, getHoopPos(court));
       const zoneTag = isThreePointer(p.pos, court) ? '3PT' : '2PT';
       const tip = `${formatDistance(d, unit)} · ${zoneTag}`;
@@ -750,7 +760,7 @@ export function renderCourtFrame(
   height: number,
   options: RenderOptions
 ): CourtTransform {
-  const tf = computeCourtTransform(width, height, options.court);
+  const tf = computeCourtTransform(width, height, options.court, options.visibleLength);
 
   drawCourtSurface(ctx, tf, options.court, options.showGrid);
 
@@ -780,16 +790,9 @@ export function renderCourtFrame(
   drawBall(ctx, tf, options.world);
 
   // Score result banner on canvas when possession finishes
-  const { scoreResult, turnover } = options.world;
-  if (scoreResult || turnover) {
-    const made = scoreResult?.made ?? false;
-    const text = scoreResult
-      ? made
-        ? `BUCKET! +${scoreResult.points} PTS (${scoreResult.shooter})`
-        : `MISSED ${scoreResult.points}PT (${scoreResult.shooter})`
-      : turnover?.kind === 'steal'
-      ? `STEAL! (${turnover.by})`
-      : 'SHOT CLOCK VIOLATION';
+  const text = resultText(options.world, options.language);
+  if (text) {
+    const made = options.world.scoreResult?.made ?? false;
     ctx.save();
     ctx.font = '800 14px system-ui, sans-serif';
     const tw = ctx.measureText(text).width + 28;

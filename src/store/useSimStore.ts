@@ -50,6 +50,8 @@ function cloneSteps(steps: PlayStep[]): PlayStep[] {
   }));
 }
 
+export type PanelTab = 'player' | 'defense' | 'steps' | 'settings';
+
 interface SimStore {
   language: Language;
   court: CourtSpec;
@@ -68,6 +70,10 @@ interface SimStore {
 
   tool: InteractionTool;
   selectedPlayerId: string | null;
+
+  /** Settings panel. Always visible on desktop; opens over the lower half on phones. */
+  panelTab: PanelTab;
+  panelOpen: boolean;
 
   isPlaying: boolean;
   playbackSpeed: number;
@@ -94,6 +100,8 @@ interface SimStore {
   updateStepMeta: (index: number, patch: { name?: string; note?: string }) => void;
 
   // Interaction & Player Config
+  openPanel: (tab: PanelTab) => void;
+  closePanel: () => void;
   setTool: (tool: InteractionTool) => void;
   selectPlayer: (id: string | null) => void;
   movePlayerInActiveStep: (id: string, pos: Vec2) => void;
@@ -113,7 +121,7 @@ interface SimStore {
   setScreenDefense: (s: ScreenDefense) => void;
   setSimMode: (m: SimMode) => void;
 
-  play: (fromStepZero?: boolean) => void;
+  play: () => void;
   pause: () => void;
   togglePlay: () => void;
   resetSim: (toStepZero?: boolean) => void;
@@ -161,6 +169,9 @@ export const useSimStore = create<SimStore>((set, get) => ({
 
   tool: 'select',
   selectedPlayerId: 'o2',
+
+  panelTab: 'player',
+  panelOpen: false,
 
   isPlaying: false,
   playbackSpeed: 1,
@@ -361,6 +372,8 @@ export const useSimStore = create<SimStore>((set, get) => ({
     set({ steps: nextSteps });
   },
 
+  openPanel: (panelTab) => set({ panelTab, panelOpen: true }),
+  closePanel: () => set({ panelOpen: false }),
   setTool: (tool) => set({ tool }),
   selectPlayer: (id) => set({ selectedPlayerId: id }),
 
@@ -563,23 +576,20 @@ export const useSimStore = create<SimStore>((set, get) => ({
   setScreenDefense: (s) => set({ screenDefense: s }),
   setSimMode: (m) => set({ simMode: m }),
 
-  play: (fromStepZero = false) => {
+  play: () => {
     const state = get();
-    if (fromStepZero || state.world.phase === 'finished') {
-      const startIdx = fromStepZero ? 0 : state.activeStepIndex;
+    // On phones, playing folds the panel away so the whole court is visible
+    set({ isPlaying: true, panelOpen: false });
+    if (state.world.phase === 'finished') {
       set({
-        activeStepIndex: startIdx,
         world: createInitialWorld(
           state.players,
           state.steps,
           state.ballHolderId,
           state.court,
-          startIdx
+          state.activeStepIndex
         ),
-        isPlaying: true,
       });
-    } else {
-      set({ isPlaying: true });
     }
   },
 
@@ -590,7 +600,7 @@ export const useSimStore = create<SimStore>((set, get) => ({
     if (state.isPlaying) {
       state.pause();
     } else {
-      state.play(false);
+      state.play();
     }
   },
 

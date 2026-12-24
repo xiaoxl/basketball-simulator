@@ -163,7 +163,27 @@ export interface BallState {
 
 export interface SimEvent {
   time: number;
-  text: string;
+  /** What happened; `eventText` turns it into a sentence in the user's language */
+  key:
+    | 'ready'
+    | 'step'
+    | 'freestyle'
+    | 'walkthrough_done'
+    | 'pass'
+    | 'pass_skipped'
+    | 'screen'
+    | 'switch'
+    | 'shot'
+    | 'made'
+    | 'missed'
+    | 'steal'
+    | 'shot_clock';
+  who?: PositionLabel;
+  to?: PositionLabel;
+  /** 1-based step number */
+  step?: number;
+  points?: 2 | 3;
+  percent?: number;
   type: 'info' | 'pass' | 'screen' | 'shot_make' | 'shot_miss' | 'turnover' | 'mode';
 }
 
