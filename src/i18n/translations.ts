@@ -2,6 +2,7 @@ import {
   CourtStandardId,
   DefenseScheme,
   OffenseTask,
+  PlayerTraits,
   ScreenDefense,
 } from '../types/basketball';
 
@@ -60,6 +61,12 @@ export interface Translations {
   guardPlayer: (pos: string, num: number) => string;
   speed: string;
   shootingSkill: string;
+  abilities: string;
+  abilitiesHint: string;
+  shotHabits: string;
+  shotHabitsHint: string;
+  traits: Record<keyof PlayerTraits, string>;
+  passNoBallHint: string;
 
   executionMode: string;
   modeScriptReactTitle: string;
@@ -168,7 +175,21 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     manMatchup: 'Man-to-Man Matchup',
     guardPlayer: (pos, num) => `Guard ${pos} (#${num})`,
     speed: 'Speed',
-    shootingSkill: 'Shooting Skill',
+    shootingSkill: 'Shooting (Mid / 3PT)',
+    abilities: 'Abilities',
+    shotHabits: 'Shot Selection',
+    shotHabitsHint:
+      'Priority: how much teammates look for this player. Tendency: pass first (low) or shoot first (high).',
+    abilitiesHint: 'Shape decisions and results in Read & React. Scripted steps only use speed.',
+    traits: {
+      finishing: 'Finishing at Rim',
+      passing: 'Passing / Vision',
+      handling: 'Ball Handling',
+      defense: 'Defense',
+      shotPriority: 'Shot Priority',
+      shotTendency: 'Shot Tendency',
+    },
+    passNoBallHint: 'The ball does not reach this player in this step, so the pass will be skipped.',
 
     executionMode: 'Execution Mode',
     modeScriptReactTitle: 'Multi-Step → Read & React',
@@ -316,7 +337,20 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     manMatchup: '盯人防守对位',
     guardPlayer: (pos, num) => `盯防 ${pos} (#${num})`,
     speed: '移动速度',
-    shootingSkill: '投篮能力',
+    shootingSkill: '投篮（中距离 / 三分）',
+    abilities: '球员能力',
+    shotHabits: '出手分配',
+    shotHabitsHint: '出手权：队友多想把球交给他。出手倾向：拿球后先传（低）还是先投（高）。',
+    abilitiesHint: '影响自由发挥时的选择和结果；编排好的步骤只受速度影响。',
+    traits: {
+      finishing: '篮下终结',
+      passing: '传球视野',
+      handling: '控球突破',
+      defense: '防守能力',
+      shotPriority: '出手权',
+      shotTendency: '出手倾向',
+    },
+    passNoBallHint: '这一步球不会到该球员手上，这次传球会被跳过。',
 
     executionMode: '执行模式',
     modeScriptReactTitle: '多步战术 → 自由发挥',

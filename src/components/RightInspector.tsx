@@ -12,9 +12,12 @@ import { useSimStore } from '../store/useSimStore';
 import {
   DefenseScheme,
   OffenseTask,
+  PlayerTraits,
   ScreenDefense,
   SimMode,
 } from '../types/basketball';
+import { getStepStartSnapshot, resolvePassChain } from '../engine/simulation';
+import { resolveTraits } from '../engine/traits';
 import { TRANSLATIONS, getStepDisplay } from '../i18n/translations';
 
 const OFFENSE_TASK_IDS: OffenseTask[] = [
@@ -41,6 +44,37 @@ const SCREEN_DEFENSE_IDS: ScreenDefense[] = [
   'go_under',
   'hedge',
 ];
+
+const OFFENSE_ABILITIES: (keyof PlayerTraits)[] = ['finishing', 'passing', 'handling'];
+const DEFENSE_ABILITIES: (keyof PlayerTraits)[] = ['defense'];
+const SHOT_HABITS: (keyof PlayerTraits)[] = ['shotPriority', 'shotTendency'];
+
+const AbilitySlider: React.FC<{
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  /** Defaults to the value on a 0-100 scale */
+  display?: string;
+  onChange: (value: number) => void;
+}> = ({ label, value, min, max, step = 0.01, display, onChange }) => (
+  <label className="block">
+    <span className="flex justify-between text-xs mb-1">
+      <span className="text-slate-400">{label}</span>
+      <span className="font-mono text-slate-200">{display ?? Math.round(value * 100)}</span>
+    </span>
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(e) => onChange(parseFloat(e.target.value))}
+      className="w-full accent-amber-400"
+    />
+  </label>
+);
 
 export const RightInspector: React.FC = () => {
   const [tab, setTab] = useState<'player' | 'tactics' | 'coach'>('player');
@@ -77,6 +111,23 @@ export const RightInspector: React.FC = () => {
   const activeStep = steps[activeStepIndex];
   const activeStepDisplay = activeStep ? getStepDisplay(activeStep, language) : null;
   const stepAction = selected && activeStep ? activeStep.actions[selected.id] : undefined;
+  const traitSlider = (key: keyof PlayerTraits) => (
+    <AbilitySlider
+      key={key}
+      label={t.traits[key]}
+      min={SHOT_HABITS.includes(key) ? 0 : 0.3}
+      max={SHOT_HABITS.includes(key) ? 1 : 0.99}
+      value={resolveTraits(selected)[key]}
+      onChange={(v) => updatePlayer(selected.id, { traits: { ...selected.traits, [key]: v } })}
+    />
+  );
+  const passWillBeSkipped =
+    Boolean(stepAction?.passToId) &&
+    !resolvePassChain(
+      getStepStartSnapshot(players, steps, ballHolderId, activeStepIndex, court).ballHolderId,
+      activeStep.actions,
+      (id) => offensePlayers.some((p) => p.id === id)
+    ).passers.includes(selected.id);
 
   return (
     <aside className="flex w-76 shrink-0 flex-col border-l border-slate-800 bg-slate-900/95">
@@ -221,6 +272,9 @@ export const RightInspector: React.FC = () => {
                         </option>
                       ))}
                   </select>
+                  {passWillBeSkipped && (
+                    <p className="mt-1 text-[10px] text-rose-300">{t.passNoBallHint}</p>
+                  )}
                 </div>
 
                 <div>
@@ -298,45 +352,43 @@ export const RightInspector: React.FC = () => {
 
             <div className="space-y-2.5 rounded-xl bg-slate-800/40 p-3 border border-slate-800">
               <div>
-                <div className="flex justify-between text-xs mb-1">
-                  <span className="text-slate-400">{t.speed}</span>
-                  <span className="font-mono text-slate-200">{selected.speed.toFixed(1)} m/s</span>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  {t.abilities}
                 </div>
-                <input
-                  type="range"
-                  min={3.8}
-                  max={6.8}
-                  step={0.1}
-                  value={selected.speed}
-                  onChange={(e) =>
-                    updatePlayer(selected.id, { speed: parseFloat(e.target.value) })
-                  }
-                  className="w-full accent-amber-400"
-                />
+                <div className="text-[10px] text-slate-500">{t.abilitiesHint}</div>
               </div>
-
+              <AbilitySlider
+                label={t.speed}
+                display={`${selected.speed.toFixed(1)} m/s`}
+                min={3.8}
+                max={6.8}
+                step={0.1}
+                value={selected.speed}
+                onChange={(speed) => updatePlayer(selected.id, { speed })}
+              />
               {selected.team === 'offense' && (
-                <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-400">{t.shootingSkill}</span>
-                    <span className="font-mono text-slate-200">
-                      {Math.round(selected.shooting * 100)}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.45}
-                    max={0.95}
-                    step={0.01}
-                    value={selected.shooting}
-                    onChange={(e) =>
-                      updatePlayer(selected.id, { shooting: parseFloat(e.target.value) })
-                    }
-                    className="w-full accent-amber-400"
-                  />
-                </div>
+                <AbilitySlider
+                  label={t.shootingSkill}
+                  min={0.45}
+                  max={0.95}
+                  value={selected.shooting}
+                  onChange={(shooting) => updatePlayer(selected.id, { shooting })}
+                />
               )}
+              {(selected.team === 'offense' ? OFFENSE_ABILITIES : DEFENSE_ABILITIES).map(traitSlider)}
             </div>
+
+            {selected.team === 'offense' && (
+              <div className="space-y-2.5 rounded-xl bg-slate-800/40 p-3 border border-slate-800">
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    {t.shotHabits}
+                  </div>
+                  <div className="text-[10px] text-slate-500">{t.shotHabitsHint}</div>
+                </div>
+                {SHOT_HABITS.map(traitSlider)}
+              </div>
+            )}
           </>
         )}
 
@@ -533,7 +585,7 @@ export const RightInspector: React.FC = () => {
                       className={
                         ev.type === 'shot_make'
                           ? 'text-emerald-400 font-semibold'
-                          : ev.type === 'shot_miss'
+                          : ev.type === 'shot_miss' || ev.type === 'turnover'
                           ? 'text-rose-400'
                           : ev.type === 'pass'
                           ? 'text-sky-300'

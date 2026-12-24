@@ -780,9 +780,16 @@ export function renderCourtFrame(
   drawBall(ctx, tf, options.world);
 
   // Score result banner on canvas when possession finishes
-  if (options.world.scoreResult) {
-    const { made, points, shooter } = options.world.scoreResult;
-    const text = made ? `BUCKET! +${points} PTS (${shooter})` : `MISSED ${points}PT (${shooter})`;
+  const { scoreResult, turnover } = options.world;
+  if (scoreResult || turnover) {
+    const made = scoreResult?.made ?? false;
+    const text = scoreResult
+      ? made
+        ? `BUCKET! +${scoreResult.points} PTS (${scoreResult.shooter})`
+        : `MISSED ${scoreResult.points}PT (${scoreResult.shooter})`
+      : turnover?.kind === 'steal'
+      ? `STEAL! (${turnover.by})`
+      : 'SHOT CLOCK VIOLATION';
     ctx.save();
     ctx.font = '800 14px system-ui, sans-serif';
     const tw = ctx.measureText(text).width + 28;

@@ -114,8 +114,14 @@ export const CourtCanvas: React.FC = () => {
     return screenToCourt(px, py, tf);
   };
 
-  const findPlayerAt = (courtPos: Vec2, hitRadiusMeters = 0.65): string | null => {
-    const players = useSimStore.getState().world.players;
+  const findPlayerAt = (
+    courtPos: Vec2,
+    hitRadiusMeters = 0.65,
+    offenseOnly = false
+  ): string | null => {
+    const players = useSimStore
+      .getState()
+      .world.players.filter((p) => !offenseOnly || p.team === 'offense');
     let closest: string | null = null;
     let bestD = hitRadiusMeters;
     for (const p of players) {
@@ -136,7 +142,7 @@ export const CourtCanvas: React.FC = () => {
     canvas?.setPointerCapture(e.pointerId);
 
     const s = useSimStore.getState();
-    const hitId = findPlayerAt(courtPos, 0.72);
+    const hitId = findPlayerAt(courtPos, 0.72, s.tool === 'draw_pass');
 
     if (s.tool === 'select') {
       if (hitId) {
@@ -155,6 +161,7 @@ export const CourtCanvas: React.FC = () => {
 
     const sourceRt = s.world.players.find((p) => p.id === sourceId);
     if (!sourceRt) return;
+    if (s.tool === 'draw_pass' && sourceRt.team !== 'offense') return;
 
     s.selectPlayer(sourceId);
     if (s.isPlaying) s.pause();
@@ -206,7 +213,7 @@ export const CourtCanvas: React.FC = () => {
 
       if (s.tool === 'draw_pass') {
         const endPt = pts[pts.length - 1];
-        const targetId = findPlayerAt(endPt, 1.15);
+        const targetId = findPlayerAt(endPt, 1.15, true);
         if (targetId && targetId !== fromId) {
           s.setStepPlayerPass(fromId, targetId);
         }

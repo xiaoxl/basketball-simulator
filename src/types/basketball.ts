@@ -67,6 +67,22 @@ export interface PlayStep {
   actions: Record<string, StepPlayerAction>;
 }
 
+/** Abilities and habits that shape decisions and outcomes in Read & React, each 0..1 */
+export interface PlayerTraits {
+  /** Scoring at the rim */
+  finishing: number;
+  /** Pass accuracy and how fast the player reads the floor */
+  passing: number;
+  /** Beating a defender and protecting the ball */
+  handling: number;
+  /** Staying in front, contesting shots, and stealing */
+  defense: number;
+  /** Place in the pecking order: how much teammates look to get this player the ball */
+  shotPriority: number;
+  /** With the ball: 0 = pass first, 1 = shoot first */
+  shotTendency: number;
+}
+
 export interface PlayerConfig {
   id: string;
   number: number;
@@ -80,8 +96,10 @@ export interface PlayerConfig {
   defendTargetId?: string;
   /** Player movement speed in m/s */
   speed: number;
-  /** Shooting skill 0..1 */
+  /** Jump-shot skill (mid-range and 3PT) 0..1 */
   shooting: number;
+  /** Other traits; any left out fall back to typical values for the position */
+  traits?: Partial<PlayerTraits>;
 }
 
 export interface PlayerRuntime {
@@ -107,6 +125,18 @@ export interface PlayerRuntime {
   inReadReact: boolean;
   actionLabel: string;
   isScreening: boolean;
+  /** Whether the defense already switched on this player's current screen */
+  screenSwitched: boolean;
+  /** Read & React: seconds before this player may set another ball screen */
+  screenCooldown: number;
+  /** Read & React: current off-ball intention */
+  aiMode: 'space' | 'to_screen' | 'screening' | 'roll';
+  /** Read & React: seconds the player has held the ball */
+  holdTime: number;
+  /** Teammate who last passed to this player */
+  lastPasserId?: string;
+  /** Read & React: seconds a defender stays off balance after being beaten */
+  beatenLeft: number;
   decisionCooldown: number;
   aiTarget: Vec2 | null;
   openness: number;
@@ -121,7 +151,11 @@ export interface BallState {
   flightType: 'none' | 'pass' | 'shot';
   fromPos: Vec2;
   toPos: Vec2;
+  /** Passer or shooter */
+  fromPlayerId?: string;
   targetPlayerId?: string;
+  /** Defender who will pick off this pass */
+  interceptedById?: string;
   progress: number;
   duration: number;
   shotWillMake?: boolean;
@@ -130,7 +164,7 @@ export interface BallState {
 export interface SimEvent {
   time: number;
   text: string;
-  type: 'info' | 'pass' | 'screen' | 'shot_make' | 'shot_miss' | 'mode';
+  type: 'info' | 'pass' | 'screen' | 'shot_make' | 'shot_miss' | 'turnover' | 'mode';
 }
 
 export interface SimWorld {
@@ -142,6 +176,11 @@ export interface SimWorld {
   ball: BallState;
   events: SimEvent[];
   scoreResult: null | { made: boolean; points: 2 | 3; shooter: string };
+  turnover: null | { kind: 'steal' | 'shot_clock'; by?: PositionLabel };
+  /** Seconds left to shoot */
+  shotClock: number;
+  /** Random source; pass a seeded one for repeatable runs */
+  rng: () => number;
 }
 
 export interface PlayPreset {

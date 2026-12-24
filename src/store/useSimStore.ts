@@ -473,6 +473,10 @@ export const useSimStore = create<SimStore>((set, get) => ({
 
   setStepPlayerPass: (fromId, toId) => {
     const state = get();
+    // Passes only go between teammates on offense
+    const onOffense = (id: string) =>
+      state.players.some((p) => p.id === id && p.team === 'offense');
+    if (!onOffense(fromId) || (toId && (toId === fromId || !onOffense(toId)))) return;
     const idx = state.activeStepIndex;
     const prev = state.steps[idx]?.actions[fromId] ?? { route: [] };
     const nextAction: StepPlayerAction = {
