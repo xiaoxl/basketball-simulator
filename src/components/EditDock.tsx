@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
-import { ArrowUpRight, Move, Plus, Route, ShieldAlert, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, Move, Plus, Route, ShieldAlert, Target, Trash2, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
+import { findShotStep } from '../engine/simulation';
 import { getStepDisplay, TRANSLATIONS } from '../i18n/translations';
 import { useSimStore } from '../store/useSimStore';
 import { InteractionTool } from '../types/basketball';
@@ -12,6 +13,8 @@ export const EditDock: React.FC = () => {
       language: st.language,
       tool: st.tool,
       steps: st.steps,
+      players: st.players,
+      ballHolderId: st.ballHolderId,
       activeStepIndex: st.activeStepIndex,
       simMode: st.simMode,
       phase: st.world.phase,
@@ -33,6 +36,7 @@ export const EditDock: React.FC = () => {
     { id: 'draw_run', label: t.toolRoute, hint: t.hintRoute, icon: Route },
     { id: 'draw_screen', label: t.toolScreen, hint: t.hintScreen, icon: ShieldAlert },
     { id: 'draw_pass', label: t.toolPass, hint: t.hintPass, icon: ArrowUpRight },
+    { id: 'draw_shot', label: t.toolShot, hint: t.hintShot, icon: Target },
   ];
 
   // Keep the current step in view as the play advances
@@ -43,6 +47,12 @@ export const EditDock: React.FC = () => {
       strip.scrollTo({ left: chip.offsetLeft - strip.offsetLeft - 48, behavior: 'smooth' });
     }
   }, [s.activeStepIndex, s.steps.length, s.panelOpen]);
+
+  // A shot ends the play, so any steps after it are shown as unused
+  const shotStep = findShotStep(s.steps, s.ballHolderId, (id) =>
+    s.players.some((p) => p.id === id && p.team === 'offense')
+  );
+  const lastStep = shotStep < 0 ? s.steps.length - 1 : shotStep;
 
   const freestyle = s.simMode === 'script_then_react';
   const activeStep = s.steps[s.activeStepIndex];
@@ -67,7 +77,7 @@ export const EditDock: React.FC = () => {
               key={id}
               onClick={() => s.setTool(id)}
               aria-pressed={s.tool === id}
-              className={`flex h-11 flex-1 items-center justify-center gap-1 rounded-lg px-1 text-[13px] font-medium whitespace-nowrap transition desk:h-9 desk:px-3 ${
+              className={`flex h-11 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[11px] leading-none font-medium whitespace-nowrap transition desk:h-9 desk:flex-row desk:gap-1 desk:px-3 desk:text-[13px] ${
                 s.tool === id
                   ? 'bg-amber-500 text-slate-950'
                   : 'bg-slate-800/70 text-slate-300 hover:bg-slate-800'
@@ -95,9 +105,10 @@ export const EditDock: React.FC = () => {
               <div
                 key={step.id}
                 data-active={idx === s.activeStepIndex}
+                title={idx > lastStep ? t.shotEndsPlay : undefined}
                 className={`flex h-10 shrink-0 items-center rounded-lg text-[13px] font-medium desk:h-9 ${
                   active ? 'bg-slate-700 text-white' : 'bg-slate-800/70 text-slate-400'
-                }`}
+                } ${idx > lastStep ? 'opacity-45' : ''}`}
               >
                 <button
                   onClick={() => s.selectStep(idx)}

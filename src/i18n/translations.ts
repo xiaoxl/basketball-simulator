@@ -17,11 +17,13 @@ export interface Translations {
   toolRoute: string;
   toolScreen: string;
   toolPass: string;
+  toolShot: string;
   toolClear: string;
   hintMove: string;
   hintRoute: string;
   hintScreen: string;
   hintPass: string;
+  hintShot: string;
 
   tabPlayer: string;
   tabDefense: string;
@@ -51,9 +53,12 @@ export interface Translations {
   routePoints: (n: number) => string;
   routeScreen: string;
   routeNone: string;
-  passTo: string;
-  passNone: string;
+  withBall: string;
+  keepBall: string;
+  passTo: (who: string) => string;
   passNoBall: string;
+  shotNoBall: string;
+  shotEndsPlay: string;
   delay: string;
   delayHint: string;
   clearAction: string;
@@ -119,11 +124,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     toolRoute: 'Route',
     toolScreen: 'Screen',
     toolPass: 'Pass',
+    toolShot: 'Shoot',
     toolClear: 'Clear this step',
     hintMove: 'Drag a player to move them. Tap a player to adjust them.',
     hintRoute: 'Drag from a player to draw a run or dribble.',
     hintScreen: 'Drag from a player to where they set the screen.',
     hintPass: 'Drag from the passer to a teammate.',
+    hintShot: 'Tap a player to catch and shoot, or drag them to where they shoot from.',
 
     tabPlayer: 'Player',
     tabDefense: 'Defense',
@@ -175,9 +182,12 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     routePoints: (n) => `${n} points`,
     routeScreen: 'ends in a screen',
     routeNone: 'None. Draw it on the court.',
-    passTo: 'Pass to',
-    passNone: 'No pass',
+    withBall: 'With ball',
+    keepBall: 'Keep it',
+    passTo: (who) => `Pass to ${who}`,
     passNoBall: 'The ball does not reach this player in this step, so the pass will be skipped.',
+    shotNoBall: 'The ball does not reach this player in this step, so the shot will be skipped.',
+    shotEndsPlay: 'The play ends with this shot, so later steps will not run.',
     delay: 'Delay',
     delayHint: 'Wait before starting, for example until a screen is set.',
     clearAction: 'Clear action',
@@ -262,6 +272,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       horns_set: 'Horns Elbow Action',
       five_out_motion: '5-Out Pass & Cut Motion',
       zone_buster_23: '2-3 Zone High-Low Buster',
+      pin_down_three: 'Pin-Down Catch & Shoot',
       blank_sandbox: 'Blank Sandbox (Custom)',
     },
     presetSteps: {},
@@ -275,11 +286,13 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     toolRoute: '跑位',
     toolScreen: '掩护',
     toolPass: '传球',
+    toolShot: '投篮',
     toolClear: '清空本步',
     hintMove: '拖动球员改变站位，点一下球员可调整能力。',
     hintRoute: '从球员身上拖出跑位或运球路线。',
     hintScreen: '从球员身上拖到掩护位置。',
     hintPass: '从传球人拖到接球队友。',
+    hintShot: '点球员让他接球投篮，或把他拖到要出手的位置。',
 
     tabPlayer: '球员',
     tabDefense: '防守',
@@ -331,9 +344,12 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     routePoints: (n) => `${n} 个点`,
     routeScreen: '终点做掩护',
     routeNone: '无，可在球场上画',
-    passTo: '传给',
-    passNone: '不传球',
+    withBall: '拿到球后',
+    keepBall: '持球',
+    passTo: (who) => `传给 ${who}`,
     passNoBall: '这一步球不会到该球员手上，这次传球会被跳过。',
+    shotNoBall: '这一步球不会到该球员手上，这次投篮会被跳过。',
+    shotEndsPlay: '投篮后回合就结束，后面的步骤不会再跑。',
     delay: '延迟',
     delayHint: '等一会儿再启动，比如等队友站好掩护。',
     clearAction: '清除动作',
@@ -418,9 +434,18 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       horns_set: '牛角双高位战术',
       five_out_motion: '五外传切动态进攻',
       zone_buster_23: '破 2-3 联防高低位配合',
+      pin_down_three: '下掩护接球三分',
       blank_sandbox: '空白画板（自由编排）',
     },
     presetSteps: {
+      'pin-1': {
+        name: '1. 下掩护',
+        note: 'C 从肘区下来给底角的 SG 做下掩护，PG 运球到右侧，拉好传球角度。',
+      },
+      'pin-2': {
+        name: '2. 接球三分',
+        note: 'SG 借掩护兜到右翼，接 PG 的提前量传球直接出手三分。',
+      },
       'step-1': {
         name: '1. 无球掩护',
         note: 'SG 先下沉给 PF 做无球掩护，PG 弧顶向右微调拉开传球角度。',

@@ -19,6 +19,23 @@ describe('store', () => {
     expect(passOf('o1')).toBeUndefined();
   });
 
+  it('sets up a catch-and-shoot in one go', () => {
+    const route = [{ x: 5.5, y: 6.4 }, { x: 6.9, y: 2 }];
+    store().setStepPlayerShot('o2', true, route);
+    expect(passOf('o1')).toBe('o2');
+    expect(store().steps[0].actions.o2).toMatchObject({ shoot: true, route });
+
+    store().setStepPlayerPass('o2', 'o3'); // passing replaces shooting
+    expect(store().steps[0].actions.o2.shoot).toBeUndefined();
+
+    store().setStepPlayerShot('o2', true);
+    store().setStepPlayerShot('o2', false);
+    expect(store().steps[0].actions.o2).toMatchObject({ shoot: undefined, route });
+
+    store().setStepPlayerShot('d2', true); // defenders do not shoot
+    expect(store().steps[0].actions.d2).toBeUndefined();
+  });
+
   it('keeps player traits through export and import', () => {
     store().updatePlayer('o2', { traits: { shotPriority: 0.9, shotTendency: 0.8 } });
     const json = store().exportPlayJson();

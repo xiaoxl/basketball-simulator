@@ -36,7 +36,7 @@ export interface RenderOptions {
   selectedPlayerId: string | null;
   hoveredPlayerId: string | null;
   draftRoute: Vec2[] | null;
-  draftRouteType: 'run' | 'screen' | 'pass';
+  draftRouteType: 'run' | 'screen' | 'pass' | 'shot';
   draftFromPlayerId: string | null;
   showRoutes: boolean;
   showDefenseLinks: boolean;
@@ -369,6 +369,7 @@ function drawStepRoutes(
   tf: CourtTransform,
   configs: PlayerConfig[],
   steps: PlayStep[],
+  court: CourtSpec,
   activeStepIndex: number,
   world: SimWorld,
   selectedPlayerId: string | null,
@@ -464,6 +465,30 @@ function drawStepRoutes(
       ctx.restore();
     }
 
+    // Scripted shot: a dotted arc from the shooting spot to the hoop
+    if (action.shoot) {
+      const from = courtToScreen(
+        action.route.length >= 2 ? action.route[action.route.length - 1] : rt.pos,
+        tf
+      );
+      const hoop = courtToScreen(getHoopPos(court), tf);
+      const bend = Math.hypot(hoop.x - from.x, hoop.y - from.y) * 0.16;
+      const peak = { x: (from.x + hoop.x) / 2, y: (from.y + hoop.y) / 2 - bend };
+      const color = `rgba(74, 222, 128, ${alpha})`;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.setLineDash([1, 7]);
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.quadraticCurveTo(peak.x, peak.y, hoop.x, hoop.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      drawArrowHead(ctx, peak.x, peak.y, hoop.x, hoop.y, 10, color);
+      ctx.restore();
+    }
+
     // Scripted pass arrow for this step
     if (action.passToId) {
       const targetAction = step.actions[action.passToId];
@@ -498,12 +523,18 @@ function drawDraftRoute(
   ctx: CanvasRenderingContext2D,
   tf: CourtTransform,
   points: Vec2[],
-  type: 'run' | 'screen' | 'pass'
+  type: 'run' | 'screen' | 'pass' | 'shot'
 ) {
   if (points.length < 2) return;
   ctx.save();
   const color =
-    type === 'pass' ? '#f8fafc' : type === 'screen' ? '#f97316' : '#fde047';
+    type === 'pass'
+      ? '#f8fafc'
+      : type === 'screen'
+      ? '#f97316'
+      : type === 'shot'
+      ? '#4ade80'
+      : '#fde047';
   ctx.strokeStyle = color;
   ctx.lineWidth = 3.2;
   ctx.lineCap = 'round';
@@ -784,6 +815,7 @@ export function renderCourtFrame(
       tf,
       options.configs,
       options.steps,
+      options.court,
       options.activeStepIndex,
       options.world,
       options.selectedPlayerId,

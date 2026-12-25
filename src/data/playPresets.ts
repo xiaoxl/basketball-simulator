@@ -266,6 +266,53 @@ export const PLAY_PRESETS: PlayPreset[] = [
     ],
   },
   {
+    id: 'pin_down_three',
+    name: 'Pin-Down Catch & Shoot',
+    category: 'Set Play',
+    description:
+      'C screens down for SG, who curls to the wing, catches PG\'s lead pass and shoots the three.',
+    defenseScheme: 'man_to_man',
+    screenDefense: 'fight_over',
+    ballHolderId: 'o1',
+    players: [
+      { id: 'o1', number: 1, position: 'PG', team: 'offense', startPos: { x: 0, y: 9.2 }, offenseTask: 'ball_handler', speed: 5.6, shooting: 0.78, archetype: 'playmaker' },
+      { id: 'o2', number: 2, position: 'SG', team: 'offense', startPos: { x: 5.6, y: 2.0 }, offenseTask: 'spot_up', speed: 5.6, shooting: 0.86, archetype: 'sharpshooter' },
+      { id: 'o3', number: 3, position: 'SF', team: 'offense', startPos: { x: -6.7, y: 2.4 }, offenseTask: 'spot_up', speed: 5.3, shooting: 0.8 },
+      { id: 'o4', number: 4, position: 'PF', team: 'offense', startPos: { x: -5.2, y: 6.8 }, offenseTask: 'spot_up', speed: 5.0, shooting: 0.76 },
+      { id: 'o5', number: 5, position: 'C', team: 'offense', startPos: { x: 2.6, y: 6.2 }, offenseTask: 'screener_roll', speed: 4.7, shooting: 0.66, archetype: 'finisher' },
+      { id: 'd1', number: 1, position: 'PG', team: 'defense', startPos: { x: 0, y: 7.9 }, offenseTask: 'freestyle', defendTargetId: 'o1', speed: 5.3, shooting: 0.5 },
+      { id: 'd2', number: 2, position: 'SG', team: 'defense', startPos: { x: 4.2, y: 2.2 }, offenseTask: 'freestyle', defendTargetId: 'o2', speed: 5.2, shooting: 0.5, archetype: 'lockdown' },
+      { id: 'd3', number: 3, position: 'SF', team: 'defense', startPos: { x: -5.0, y: 2.6 }, offenseTask: 'freestyle', defendTargetId: 'o3', speed: 5.1, shooting: 0.5 },
+      { id: 'd4', number: 4, position: 'PF', team: 'defense', startPos: { x: -3.9, y: 5.8 }, offenseTask: 'freestyle', defendTargetId: 'o4', speed: 4.9, shooting: 0.5 },
+      { id: 'd5', number: 5, position: 'C', team: 'defense', startPos: { x: 2.0, y: 4.9 }, offenseTask: 'freestyle', defendTargetId: 'o5', speed: 4.6, shooting: 0.5, archetype: 'rim_protector' },
+    ],
+    steps: [
+      {
+        id: 'pin-1',
+        name: '1. Pin-Down',
+        note: 'C comes down from the elbow to screen for SG in the corner while PG dribbles right to open the passing angle.',
+        actions: {
+          o1: { route: [{ x: 0, y: 9.2 }, { x: 1.4, y: 9.0 }] },
+          o5: { route: [{ x: 2.6, y: 6.2 }, { x: 3.7, y: 4.6 }] },
+        },
+      },
+      {
+        id: 'pin-2',
+        name: '2. Catch & Shoot',
+        note: 'SG curls off the screen to the right wing, catches the lead pass from PG and fires the three.',
+        actions: {
+          o1: { route: [], passToId: 'o2' },
+          o5: { route: [{ x: 3.7, y: 4.6 }, { x: 4.6, y: 3.5 }], endsWithScreen: true },
+          o2: {
+            route: [{ x: 5.6, y: 2.0 }, { x: 5.5, y: 4.2 }, { x: 5.0, y: 7.2 }],
+            delay: 0.35,
+            shoot: true,
+          },
+        },
+      },
+    ],
+  },
+  {
     id: 'blank_sandbox',
     name: 'Blank Sandbox (Custom)',
     category: 'Sandbox',

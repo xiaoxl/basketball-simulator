@@ -22,6 +22,7 @@ import {
 } from '../data/courtSpecs';
 import { PLAY_PRESETS } from '../data/playPresets';
 import {
+  assignShooter,
   createInitialWorld,
   getStepStartSnapshot,
   stepWorld,
@@ -111,6 +112,8 @@ interface SimStore {
   // Active Step Player Actions
   setStepPlayerRoute: (id: string, route: Vec2[], endsWithScreen: boolean) => void;
   setStepPlayerPass: (fromId: string, toId: string | undefined) => void;
+  /** Makes a player shoot in this step (after running `route`, if given), or not */
+  setStepPlayerShot: (id: string, shoot: boolean, route?: Vec2[]) => void;
   setStepPlayerDelay: (id: string, delay: number) => void;
   clearStepPlayerAction: (id: string) => void;
   clearActiveStepActions: () => void;
@@ -495,10 +498,40 @@ export const useSimStore = create<SimStore>((set, get) => ({
     const nextAction: StepPlayerAction = {
       ...prev,
       passToId: toId,
+      shoot: undefined, // a player either passes or shoots
     };
     const nextSteps = state.steps.map((s, i) =>
       i === idx ? { ...s, actions: { ...s.actions, [fromId]: nextAction } } : s
     );
+    set({
+      steps: nextSteps,
+      isPlaying: false,
+      world: createInitialWorld(state.players, nextSteps, state.ballHolderId, state.court, idx),
+    });
+  },
+
+  setStepPlayerShot: (id, shoot, route) => {
+    const state = get();
+    const isOffense = (pid: string) =>
+      state.players.some((p) => p.id === pid && p.team === 'offense');
+    if (!isOffense(id)) return;
+    const idx = state.activeStepIndex;
+    const step = state.steps[idx];
+    if (!step) return;
+
+    let actions = step.actions;
+    if (shoot) {
+      if (route) {
+        actions = { ...actions, [id]: { ...actions[id], route, endsWithScreen: false } };
+      }
+      const { ballHolderId } = getStepStartSnapshot(
+        state.players, state.steps, state.ballHolderId, idx, state.court
+      );
+      actions = assignShooter(ballHolderId, actions, id, isOffense);
+    } else if (actions[id]) {
+      actions = { ...actions, [id]: { ...actions[id], shoot: undefined } };
+    }
+    const nextSteps = state.steps.map((s, i) => (i === idx ? { ...s, actions } : s));
     set({
       steps: nextSteps,
       isPlaying: false,

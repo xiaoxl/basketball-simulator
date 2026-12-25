@@ -10,20 +10,30 @@ import {
   Vec2,
 } from '../types/basketball';
 import { clampToCourt, getHoopPos, isThreePointer } from '../data/courtSpecs';
-import { endWithTurnover, initiatePass, moveToward, pushEvent, steerToward } from './actions';
+import {
+  endWithTurnover,
+  initiatePass,
+  initiateShot,
+  moveToward,
+  pushEvent,
+  steerToward,
+} from './actions';
 import { add, dist, lerpVec, normalize, pointToSegmentDist, scale, sub } from './math';
 import { stepReadReactOffense } from './readReact';
-import { resolveTraits, shootingGravity } from './traits';
+import { evaluateShot, resolveTraits, shootingGravity } from './traits';
 
 const MIN_PLAYER_SEP = 0.72; // meters
 export const SHOT_CLOCK = 24; // seconds
+/** How much of their speed a defender keeps while a screen is in the way, on and off the ball. */
+const SCREEN_SLOWDOWN = { onBall: 0.6, offBall: 0.35 };
 /** Long scripts still leave the offense this much time to improvise. */
 const MIN_READ_REACT_CLOCK = 10;
 
 /**
  * Follows the scripted passes of one step from whoever has the ball. Returns everyone who
  * gets to make their pass, in order, and who ends up with the ball. Passes drawn from a
- * player the ball never reaches, or to a non-teammate, are not part of the chain.
+ * player the ball never reaches, or to a non-teammate, are not part of the chain. A player
+ * who shoots ends it.
  */
 export function resolvePassChain(
   startHolderId: string,
@@ -35,12 +45,55 @@ export function resolvePassChain(
   let holder = startHolderId;
   for (;;) {
     const to = actions[holder]?.passToId;
-    if (!to || to === holder || !isOffense(to)) break;
+    if (actions[holder]?.shoot || !to || to === holder || !isOffense(to)) break;
     if (passers.includes(holder) || alreadyPassed(holder)) break;
     passers.push(holder);
     holder = to;
   }
   return { passers, finalHolderId: holder };
+}
+
+/**
+ * Makes one player the shooter of a step and returns the new actions. There is one shot per
+ * step, so any other is dropped. If the ball would end up with someone else, that player
+ * passes it to the shooter, which turns this into a catch-and-shoot.
+ */
+export function assignShooter(
+  startHolderId: string,
+  actions: PlayStep['actions'],
+  shooterId: string,
+  isOffense: (id: string) => boolean
+): PlayStep['actions'] {
+  const before = resolvePassChain(startHolderId, actions, isOffense);
+  const replacesShooter = Boolean(actions[before.finalHolderId]?.shoot);
+  const next: PlayStep['actions'] = {};
+  for (const [id, action] of Object.entries(actions)) {
+    next[id] = action.shoot ? { ...action, shoot: undefined } : action;
+  }
+  next[shooterId] = { ...(next[shooterId] ?? { route: [] }), passToId: undefined, shoot: true };
+
+  const { passers, finalHolderId } = resolvePassChain(startHolderId, next, isOffense);
+  if (finalHolderId !== shooterId) {
+    // The pass that fed the previous shooter now goes to the new one. The same goes for a
+    // give-and-go, where the last holder has already used their pass.
+    const redirect = passers.length > 0 && (replacesShooter || passers.includes(finalHolderId));
+    const from = redirect ? passers[passers.length - 1] : finalHolderId;
+    next[from] = { ...(next[from] ?? { route: [] }), passToId: shooterId };
+  }
+  return next;
+}
+
+/** The first step whose shot will really be taken, which ends the play, or -1. */
+export function findShotStep(
+  steps: PlayStep[],
+  initialBallHolderId: string,
+  isOffense: (id: string) => boolean
+): number {
+  let holder = initialBallHolderId;
+  return steps.findIndex(({ actions }) => {
+    holder = resolvePassChain(holder, actions, isOffense).finalHolderId;
+    return Boolean(actions[holder]?.shoot);
+  });
 }
 
 export interface StepSnapshot {
@@ -126,6 +179,7 @@ export function createInitialWorld(
       decisionCooldown: 0.25 + rng() * 0.2,
       aiTarget: null,
       openness: 0.5,
+      gatherOpenness: 0.5,
       trail: [{ ...pos }],
     };
   });
@@ -238,6 +292,7 @@ export function stepWorld(
   world.shotClock = Math.max(0, world.shotClock - dt);
 
   const cfgMap = new Map(configs.map((c) => [c.id, c]));
+  const traitsOf = (id: string) => resolveTraits(cfgMap.get(id)!);
   const playerMap = new Map(world.players.map((p) => [p.id, p]));
   const offense = world.players.filter((p) => p.team === 'offense');
   const defense = world.players.filter((p) => p.team === 'defense');
@@ -340,12 +395,12 @@ export function stepWorld(
       let stepCompleted = true;
       const isOffense = (id: string) => playerMap.get(id)?.team === 'offense';
       // Passes that can still happen in this step, given where the ball is now
-      const pendingPassers = resolvePassChain(
+      const { passers: pendingPassers, finalHolderId } = resolvePassChain(
         world.ball.holderId ?? world.ball.targetPlayerId ?? '',
         activeStep.actions,
         isOffense,
         (id) => playerMap.get(id)?.stepPassSent ?? false
-      ).passers;
+      );
 
       for (const p of offense) {
         const cfg = cfgMap.get(p.id)!;
@@ -441,6 +496,25 @@ export function stepWorld(
             }
           }
         }
+
+        // Handle scripted shot: finish the route, catch, gather, and let it go.
+        // Like passes, a shot by someone the ball never reaches is skipped.
+        if (action.shoot && p.id === finalHolderId) {
+          stepCompleted = false;
+          const inPlace = (!hasRoute || p.stepRouteDone) && p.screenHoldLeft <= 0;
+          if (p.hasBall && !world.ball.inFlight && inPlace) {
+            const toHoop = sub(hoop, p.pos);
+            p.facing = Math.atan2(toHoop.y, toHoop.x);
+            if (p.holdTime === 0) p.gatherOpenness = p.openness;
+            p.holdTime += dt;
+            // Shoot-first players catch ready to fire
+            if (p.holdTime >= 0.5 - 0.3 * traitsOf(p.id).shotTendency) {
+              // A closeout that arrives mid-shot only bothers it partly
+              p.openness = (p.gatherOpenness + p.openness) / 2;
+              initiateShot(world, p, evaluateShot(p, cfg, defense, traitsOf, court), court);
+            }
+          }
+        }
       }
 
       // Wait until any in-flight pass completes before advancing to the next step
@@ -451,7 +525,10 @@ export function stepWorld(
       // Advance to next step or transition into Read & React
       if (stepCompleted && world.stepElapsed >= 0.25) {
         for (const o of offense) {
-          if (activeStep.actions[o.id]?.passToId && !o.stepPassSent) {
+          const action = activeStep.actions[o.id];
+          if (action?.shoot) {
+            pushEvent(world, { key: 'shot_skipped', who: o.position });
+          } else if (action?.passToId && !o.stepPassSent) {
             pushEvent(world, { key: 'pass_skipped', who: o.position });
           }
         }
@@ -496,7 +573,6 @@ export function stepWorld(
   const activeScreeners = offense.filter((o) => o.isScreening);
 
   const freestyle = world.phase === 'read_react';
-  const traitsOf = (id: string) => resolveTraits(cfgMap.get(id)!);
 
   // One zone defender closes out on the ball; the rest keep the zone's shape
   const zoneTargets = defense.map((_, idx) =>
@@ -591,12 +667,15 @@ export function stepWorld(
       (s) => s.id !== matchup!.id && pointToSegmentDist(s.pos, d.pos, matchup!.pos) < 1.15
     );
 
+    // Caught on the screen. Switching avoids that on the ball; off the ball nobody switches.
+    if (screenerBlocking && !isGuardingBall) speed *= SCREEN_SLOWDOWN.offBall;
+    else if (screenerBlocking && screenDefense !== 'switch') speed *= SCREEN_SLOWDOWN.onBall;
+
     if (screenerBlocking && isGuardingBall) {
       const screenerDef =
         defenseScheme === 'man_to_man'
           ? defense.find((other) => other.defendTargetId === screenerBlocking.id)
           : undefined;
-      if (freestyle && screenDefense !== 'switch') speed *= 0.6; // caught on the screen
       // Switch once per screen. Without this the pair would swap back and forth every frame.
       if (screenDefense === 'switch' && screenerDef && !screenerBlocking.screenSwitched) {
         screenerBlocking.screenSwitched = true;

@@ -59,6 +59,8 @@ export function eventText(e: SimEvent, lang: Language): string {
       return zh ? `${e.who} 传给 ${e.to}` : `${e.who} passes to ${e.to}`;
     case 'pass_skipped':
       return zh ? `${e.who} 没拿到球，传球跳过` : `${e.who} has no ball, pass skipped`;
+    case 'shot_skipped':
+      return zh ? `${e.who} 没拿到球，投篮跳过` : `${e.who} has no ball, shot skipped`;
     case 'screen':
       if (!e.to) return zh ? `${e.who} 做掩护` : `${e.who} sets a screen`;
       return zh ? `${e.who} 给 ${e.to} 做掩护` : `${e.who} screens for ${e.to}`;

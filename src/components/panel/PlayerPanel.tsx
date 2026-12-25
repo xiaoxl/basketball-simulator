@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { archetypePatch, ARCHETYPES } from '../../data/archetypes';
-import { getStepStartSnapshot, resolvePassChain } from '../../engine/simulation';
+import { findShotStep, getStepStartSnapshot, resolvePassChain } from '../../engine/simulation';
 import { resolveTraits } from '../../engine/traits';
 import { getStepDisplay, TRANSLATIONS } from '../../i18n/translations';
 import { useSimStore } from '../../store/useSimStore';
@@ -175,6 +175,9 @@ const TraitSection: React.FC<{ player: PlayerConfig; habits: boolean }> = ({ pla
   );
 };
 
+/** Option in the "with the ball" list next to the teammates to pass to */
+const SHOOT = 'shoot';
+
 const ActionSection: React.FC<{ player: PlayerConfig }> = ({ player }) => {
   const s = useSimStore(
     useShallow((st) => ({
@@ -186,6 +189,7 @@ const ActionSection: React.FC<{ player: PlayerConfig }> = ({ player }) => {
       ballHolderId: st.ballHolderId,
       setBallHolder: st.setBallHolder,
       setStepPlayerPass: st.setStepPlayerPass,
+      setStepPlayerShot: st.setStepPlayerShot,
       setStepPlayerDelay: st.setStepPlayerDelay,
       clearStepPlayerAction: st.clearStepPlayerAction,
     }))
@@ -197,14 +201,20 @@ const ActionSection: React.FC<{ player: PlayerConfig }> = ({ player }) => {
   const teammates = s.players.filter((p) => p.team === 'offense');
   const startsWithBall = s.ballHolderId === player.id;
   const routeLength = action?.route.length ?? 0;
+  const isOffense = (id: string) => teammates.some((p) => p.id === id);
+  const { passers, finalHolderId } = resolvePassChain(
+    getStepStartSnapshot(s.players, s.steps, s.ballHolderId, s.activeStepIndex, s.court)
+      .ballHolderId,
+    step.actions,
+    isOffense
+  );
   const passSkipped =
-    Boolean(action?.passToId) &&
-    !resolvePassChain(
-      getStepStartSnapshot(s.players, s.steps, s.ballHolderId, s.activeStepIndex, s.court)
-        .ballHolderId,
-      step.actions,
-      (id) => teammates.some((p) => p.id === id)
-    ).passers.includes(player.id);
+    !action?.shoot && Boolean(action?.passToId) && !passers.includes(player.id);
+  const shotSkipped = Boolean(action?.shoot) && finalHolderId !== player.id;
+  const cutsPlayShort =
+    Boolean(action?.shoot) &&
+    s.activeStepIndex < s.steps.length - 1 &&
+    findShotStep(s.steps, s.ballHolderId, isOffense) === s.activeStepIndex;
 
   return (
     <div className="space-y-1">
@@ -229,16 +239,23 @@ const ActionSection: React.FC<{ player: PlayerConfig }> = ({ player }) => {
         </span>
       </div>
       <SelectRow
-        label={t.passTo}
-        value={action?.passToId ?? ''}
-        onChange={(id) => s.setStepPlayerPass(player.id, id || undefined)}
+        label={t.withBall}
+        value={action?.shoot ? SHOOT : action?.passToId ?? ''}
+        onChange={(id) =>
+          id === SHOOT
+            ? s.setStepPlayerShot(player.id, true)
+            : s.setStepPlayerPass(player.id, id || undefined)
+        }
         options={[
-          { id: '', label: t.passNone },
+          { id: '', label: t.keepBall },
+          { id: SHOOT, label: t.toolShot },
           ...teammates
             .filter((p) => p.id !== player.id)
-            .map((p) => ({ id: p.id, label: `${p.position} #${p.number}` })),
+            .map((p) => ({ id: p.id, label: t.passTo(`${p.position} #${p.number}`) })),
         ]}
       />
+      {shotSkipped && <Hint warn>{t.shotNoBall}</Hint>}
+      {cutsPlayShort && <Hint warn>{t.shotEndsPlay}</Hint>}
       {passSkipped && <Hint warn>{t.passNoBall}</Hint>}
       <SliderRow
         label={t.delay}

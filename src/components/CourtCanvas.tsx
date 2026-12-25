@@ -80,6 +80,8 @@ export const CourtCanvas: React.FC = () => {
               ? 'screen'
               : fresh.tool === 'draw_pass'
               ? 'pass'
+              : fresh.tool === 'draw_shot'
+              ? 'shot'
               : 'run';
 
           tfRef.current = renderCourtFrame(ctx, size.width, size.height, {
@@ -155,7 +157,8 @@ export const CourtCanvas: React.FC = () => {
     pressRef.current = { x: e.clientX, y: e.clientY };
 
     const s = useSimStore.getState();
-    const hitId = findPlayerAt(courtPos, 0.72, s.tool === 'draw_pass');
+    const offenseOnly = s.tool === 'draw_pass' || s.tool === 'draw_shot';
+    const hitId = findPlayerAt(courtPos, 0.72, offenseOnly);
 
     if (s.tool === 'select') {
       if (hitId) {
@@ -175,7 +178,7 @@ export const CourtCanvas: React.FC = () => {
 
     const sourceRt = s.world.players.find((p) => p.id === sourceId);
     if (!sourceRt) return;
-    if (s.tool === 'draw_pass' && sourceRt.team !== 'offense') return;
+    if (offenseOnly && sourceRt.team !== 'offense') return;
 
     s.selectPlayer(sourceId);
     if (s.isPlaying) s.pause();
@@ -227,6 +230,8 @@ export const CourtCanvas: React.FC = () => {
     }
 
     const s = useSimStore.getState();
+    const press = pressRef.current;
+    const tapped = !!press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 8;
 
     if (finished && dragModeRef.current === 'move_player' && pressRef.current) {
       s.openPanel('player'); // tapped, not dragged
@@ -242,6 +247,13 @@ export const CourtCanvas: React.FC = () => {
         const targetId = findPlayerAt(endPt, 1.15, true);
         if (targetId && targetId !== fromId) {
           s.setStepPlayerPass(fromId, targetId);
+        }
+      } else if (s.tool === 'draw_shot') {
+        if (tapped && findPlayerAt(pts[1], 0.72, true) === fromId) {
+          // Tapped the player: shoot from here, or take the shot back
+          s.setStepPlayerShot(fromId, !s.steps[s.activeStepIndex]?.actions[fromId]?.shoot);
+        } else {
+          s.setStepPlayerShot(fromId, true, smoothRoute(pts, 0.35));
         }
       } else if (pts.length >= 2) {
         const smoothed = smoothRoute(pts, 0.35);

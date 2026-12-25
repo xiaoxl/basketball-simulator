@@ -6,7 +6,7 @@ export type TeamSide = 'offense' | 'defense';
 
 export type PositionLabel = 'PG' | 'SG' | 'SF' | 'PF' | 'C';
 
-export type InteractionTool = 'select' | 'draw_run' | 'draw_screen' | 'draw_pass';
+export type InteractionTool = 'select' | 'draw_run' | 'draw_screen' | 'draw_pass' | 'draw_shot';
 
 export type OffenseTask =
   | 'ball_handler'
@@ -56,6 +56,8 @@ export interface StepPlayerAction {
   endsWithScreen?: boolean;
   /** Optional teammate ID to pass to during this step */
   passToId?: string;
+  /** Shoots once they have the ball and have finished their route. Ends the possession. */
+  shoot?: boolean;
   /** Optional delay in seconds before starting this step's action */
   delay?: number;
 }
@@ -165,6 +167,8 @@ export interface PlayerRuntime {
   decisionCooldown: number;
   aiTarget: Vec2 | null;
   openness: number;
+  /** How open they were when they started their shooting motion on a scripted shot */
+  gatherOpenness: number;
   trail: Vec2[];
 }
 
@@ -196,6 +200,7 @@ export interface SimEvent {
     | 'walkthrough_done'
     | 'pass'
     | 'pass_skipped'
+    | 'shot_skipped'
     | 'screen'
     | 'switch'
     | 'shot'

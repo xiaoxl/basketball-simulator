@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { PLAY_PRESETS } from '../data/playPresets';
 import { DefenseScheme, PlayPreset, PlayStep } from '../types/basketball';
-import { getStepStartSnapshot, SHOT_CLOCK } from './simulation';
+import { dist } from './math';
+import {
+  assignShooter,
+  findShotStep,
+  getStepStartSnapshot,
+  resolvePassChain,
+  SHOT_CLOCK,
+} from './simulation';
 import { court, preset, run, sandbox } from './testUtils';
 
 const withActions = (...actions: PlayStep['actions'][]): PlayPreset => ({
@@ -121,5 +128,82 @@ describe('scripted passes', () => {
         expect(run(play, { ...teach, seed, maxTime: 30 }).world.turnover).toBeNull();
       }
     }
+  });
+});
+
+describe('scripted shots', () => {
+  const isOffense = (id: string) => id.startsWith('o');
+
+  it('catches and shoots', () => {
+    const { world, events } = run(
+      withActions({ o1: { route: [], passToId: 'o2' }, o2: { route: [], shoot: true } })
+    );
+    expect(events.map((e) => e.key)).toEqual(
+      expect.arrayContaining(['pass', 'shot', world.scoreResult?.made ? 'made' : 'missed'])
+    );
+    expect(events.some((e) => e.key === 'freestyle')).toBe(false);
+    expect(world.scoreResult).toMatchObject({ shooter: 'SG', points: 3 });
+  });
+
+  it('finishes the route before shooting, and works after a pass in an earlier step', () => {
+    const spot = { x: 2, y: 5.5 };
+    const { world } = run(
+      withActions(
+        { o1: { route: [], passToId: 'o2' } },
+        { o2: { route: [{ x: 5.5, y: 6.4 }, spot], shoot: true } }
+      )
+    );
+    expect(world.scoreResult).toMatchObject({ shooter: 'SG', points: 2 });
+    expect(dist(world.ball.fromPos, spot)).toBeLessThan(0.8);
+  });
+
+  it('ends the play before later steps', () => {
+    const play = withActions({ o1: { route: [], shoot: true } }, { o1: { route: [], passToId: 'o2' } });
+    const { world } = run(play);
+    expect(world.currentStepIndex).toBe(0);
+    expect(world.scoreResult?.shooter).toBe('PG');
+    expect(findShotStep(play.steps, 'o1', isOffense)).toBe(0);
+  });
+
+  it('skips a shot from a player without the ball', () => {
+    const play = withActions({ o3: { route: [], shoot: true } });
+    const { world, events } = run(play);
+    expect(events.some((e) => e.key === 'shot_skipped' && e.who === 'SF')).toBe(true);
+    expect(world.phase).toBe('finished');
+    expect(findShotStep(play.steps, 'o1', isOffense)).toBe(-1);
+  });
+
+  it('assigning a shooter gets them the ball', () => {
+    const none = assignShooter('o1', {}, 'o2', isOffense);
+    expect(none.o1.passToId).toBe('o2');
+    expect(none.o2.shoot).toBe(true);
+    // One shot per step: picking someone else sends them the pass instead
+    const moved = assignShooter('o1', none, 'o3', isOffense);
+    expect(moved.o1.passToId).toBe('o3');
+    expect(moved.o2.shoot).toBeUndefined();
+    expect(moved.o3.shoot).toBe(true);
+    // A drawn pass is kept, and its receiver passes on to the shooter
+    const swing = assignShooter('o1', { o1: { route: [], passToId: 'o2' } }, 'o3', isOffense);
+    expect(resolvePassChain('o1', swing, isOffense)).toEqual({ passers: ['o1', 'o2'], finalHolderId: 'o3' });
+    // Someone already holding the ball keeps it instead of passing
+    expect(assignShooter('o1', none, 'o1', isOffense).o1).toMatchObject({ shoot: true, passToId: undefined });
+    // After a give-and-go the last pass goes to the shooter instead
+    const giveAndGo = { o1: { route: [], passToId: 'o5' }, o5: { route: [], passToId: 'o1' } };
+    const loop = assignShooter('o1', giveAndGo, 'o2', isOffense);
+    expect(resolvePassChain('o1', loop, isOffense)).toEqual({ passers: ['o1', 'o5'], finalHolderId: 'o2' });
+  });
+
+  it('rewards a well-timed off-ball screen', () => {
+    const play = preset('pin_down_three');
+    const lookWith = (screen: PlayStep['actions'][string], delay: number) => {
+      const [setup, shot] = play.steps;
+      const actions = { ...shot.actions, o5: screen, o2: { ...shot.actions.o2, delay } };
+      const { events } = run({ ...play, steps: [setup, { ...shot, actions }] });
+      return events.find((e) => e.key === 'shot')!.percent!;
+    };
+    const { o5: screen, o2 } = play.steps[1].actions;
+    const onTime = lookWith(screen, o2.delay!);
+    expect(onTime).toBeGreaterThan(lookWith({ route: [] }, o2.delay!) + 4); // no screen
+    expect(onTime).toBeGreaterThan(lookWith(screen, 0.8) + 4); // runs after the screen is gone
   });
 });
