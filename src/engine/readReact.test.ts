@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PlayerTraits, PlayPreset } from '../types/basketball';
-import { run, sandbox } from './testUtils';
+import { balancedSandbox as sandbox, run } from './testUtils';
 
 describe('player traits in Read & React', () => {
   const RUNS = 200;

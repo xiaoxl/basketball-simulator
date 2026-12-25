@@ -5,6 +5,7 @@ import { add, dist, normalize, pointToSegmentDist, scale, sub } from './math';
 import {
   evaluatePassRisk,
   evaluateShot,
+  extraRange,
   nearestPlayer,
   resolveTraits,
   RIM_RANGE,
@@ -30,7 +31,7 @@ interface Ctx {
 function shotStandard(clock: number): number {
   if (clock <= 2) return 0;
   if (clock < 7) return 0.45 + (clock - 2) * 0.09;
-  return Math.min(1.02, 0.9 + (clock - 7) * 0.012);
+  return 0.88 + (clock - 7) * 0.016;
 }
 
 /** Per-frame autonomous offense, once scripted steps are over. */
@@ -70,11 +71,15 @@ function stepBallHandler(ctx: Ctx, p: PlayerRuntime): void {
   const cfg = ctx.cfg(p.id);
   const skills = resolveTraits(cfg);
   if (p.holdTime === 0) {
-    // Just caught it: take a beat to read the floor. Better passers read faster.
+    // Just caught it: take a beat to read the floor. Better passers read
+    // faster, and shoot-first players catch ready to fire.
     p.aiTarget = null;
     p.aiMode = 'space';
     p.isScreening = false;
-    p.decisionCooldown = 0.45 - 0.25 * skills.passing + world.rng() * 0.15;
+    p.decisionCooldown = Math.max(
+      0.08,
+      0.45 - 0.25 * skills.passing - 0.3 * Math.max(0, skills.shotTendency - 0.5) + world.rng() * 0.15
+    );
   }
   p.holdTime += dt;
 
@@ -113,7 +118,10 @@ function decideWithBall(ctx: Ctx, p: PlayerRuntime): void {
   const { world, court, hoop, defense, offense } = ctx;
   const cfg = ctx.cfg(p.id);
   const skills = resolveTraits(cfg);
-  const defenseSkill = (id: string) => resolveTraits(ctx.cfg(id)).defense;
+  const traitsOf = (id: string) => resolveTraits(ctx.cfg(id));
+  const defenseSkill = (id: string) => traitsOf(id).defense;
+  // Passers judge a lane by how good the defender is, not by who is about to gamble
+  const visibleRisk = (id: string) => ({ defense: defenseSkill(id), gamble: 0.5 });
   const judgement = () => (world.rng() - 0.5) * 0.16;
 
   const near = nearestPlayer(p.pos, defense);
@@ -123,13 +131,17 @@ function decideWithBall(ctx: Ctx, p: PlayerRuntime): void {
   const clock = world.shotClock;
 
   // 1. What is my own shot worth?
-  const look = evaluateShot(p, cfg, nearSkill, court);
-  const inRange = dHoop <= court.threePointRadius + 1.3;
+  const look = evaluateShot(p, cfg, defense, traitsOf, court);
+  const inRange = dHoop <= court.threePointRadius + 1.3 + extraRange(skills.three);
   // Pull-up jumpers are taken in rhythm off the dribble, before help arrives.
-  const pullUp = look.points === 2 && !atRim && p.actionLabel === 'Attack' ? 0.2 : 0;
-  const shotValue = look.value + pullUp + judgement();
+  const pullUp = look.points === 2 && !atRim && p.actionLabel === 'Attack'
+    ? 0.12 + Math.max(0, skills.mid - 0.8)
+    : 0;
+  // With time left nobody wants to fire over a defender in their face
+  const crowded = !atRim && clock > 7 ? Math.max(0, 0.45 - p.openness) * 1.2 : 0;
+  const shotValue = look.value + pullUp - crowded + judgement();
   // Shoot-first players settle for less and look past teammates; pass-first players wait.
-  const eagerness = (skills.shotTendency - 0.5) * 0.7;
+  const eagerness = (skills.shotTendency - 0.5) * 0.45;
 
   // 2. Is a teammate in a better spot, and can I get it there?
   let bestMate: PlayerRuntime | null = null;
@@ -137,17 +149,16 @@ function decideWithBall(ctx: Ctx, p: PlayerRuntime): void {
   for (const mate of offense) {
     if (mate.id === p.id || mate.isScreening || mate.aiMode === 'to_screen') continue;
     if (dist(p.pos, mate.pos) < 1.6) continue;
-    const { risk } = evaluatePassRisk(p.pos, mate.pos, skills.passing, defense, defenseSkill);
-    const mateDef = nearestPlayer(mate.pos, defense).player;
-    const mateLook = evaluateShot(
-      mate,
-      ctx.cfg(mate.id),
-      mateDef ? defenseSkill(mateDef.id) : 0,
-      court
-    );
-    let v = (1 - risk) * mateLook.value + judgement();
-    v += (resolveTraits(ctx.cfg(mate.id)).shotPriority - 0.55) * 0.5;
-    v -= risk * 0.8; // giving the ball away hurts more than a miss
+    const { risk } = evaluatePassRisk(p.pos, mate.pos, skills.passing, defense, visibleRisk);
+    const mateTraits = traitsOf(mate.id);
+    let mateValue = evaluateShot(mate, ctx.cfg(mate.id), defense, traitsOf, court).value;
+    if (mate.offenseTask === 'post_up' && dist(mate.pos, hoop) < 4) {
+      // Feeding the post is about the move that follows, not a shot from where they stand
+      mateValue = Math.max(mateValue, 1.5 * mateTraits.finishing - 0.45);
+    }
+    let v = (1 - risk) * mateValue + judgement() * 2; // harder to judge someone else's look
+    v += (mateTraits.shotPriority - 0.55) * 0.45;
+    v -= risk * 1.8; // giving the ball away hurts more than a miss
     if (mate.id === p.lastPasserId) v -= 0.12;
     if (v > passValue) {
       passValue = v;
@@ -167,7 +178,7 @@ function decideWithBall(ctx: Ctx, p: PlayerRuntime): void {
     const screenHelp = offense.some((o) => o.isScreening && dist(o.pos, p.pos) < 2.6) ? 0.15 : 0;
     driveValue =
       0.5 + 0.55 * skills.finishing + edge + screenHelp - 0.14 * traffic -
-      0.25 * (1 - skills.handling) + judgement();
+      0.25 * (1 - skills.handling) + (skills.driveTendency - 0.5) * 0.7 + judgement();
   }
 
   const mustShoot = clock < 2 || (atRim && p.holdTime > 0.9);
@@ -188,9 +199,13 @@ function decideWithBall(ctx: Ctx, p: PlayerRuntime): void {
       bestMate.pos,
       skills.passing,
       defense,
-      defenseSkill
+      traitsOf
     );
     const picked = defenderId && world.rng() < risk ? defenderId : undefined;
+    if (defenderId && !picked && world.rng() < traitsOf(defenderId).gamble - 0.4) {
+      // Jumped the lane and missed: out of the play for a moment
+      defense.find((d) => d.id === defenderId)!.beatenLeft = 0.7;
+    }
     initiatePass(world, p, bestMate, picked);
     p.actionLabel = atRim ? 'Kick Out' : 'Pass';
     return;
@@ -230,13 +245,19 @@ function startDrive(
   const cfg = ctx.cfg(p.id);
   const handling = resolveTraits(cfg).handling;
   const speedEdge = (cfg.speed - ctx.cfg(defender.id).speed) * 0.15;
+  const { pressure, gamble } = resolveTraits(ctx.cfg(defender.id));
 
-  const stripChance = Math.max(0.005, 0.025 + (defenderSkill - handling) * 0.08);
+  const stripChance = Math.max(
+    0.005,
+    0.02 + (defenderSkill - handling) * 0.08 + (gamble - 0.5) * 0.09 + (pressure - 0.5) * 0.02
+  );
   if (world.rng() < stripChance) {
     endWithTurnover(world, 'steal', defender);
     return;
   }
-  const beatChance = 0.38 + (handling - defenderSkill) * 0.9 + speedEdge;
+  // Reaching and crowding both give up the first step when they fail
+  const beatChance =
+    0.38 + (handling - defenderSkill) * 0.9 + speedEdge + (gamble - 0.5) * 0.25 + (pressure - 0.5) * 0.3;
   if (world.rng() < beatChance) {
     defender.beatenLeft = 0.5 + world.rng() * 0.35;
   }
@@ -349,12 +370,13 @@ function shouldCut(ctx: Ctx, p: PlayerRuntime): boolean {
     near.d < 1.8 &&
     pointToSegmentDist(near.player.pos, p.pos, world.ball.pos) < 0.8;
   const urge = p.offenseTask === 'cutter' ? 0.35 : p.offenseTask === 'spot_up' ? 0.05 : 0.14;
-  return world.rng() < urge + (overplayed ? 0.25 : 0);
+  const habit = (resolveTraits(ctx.cfg(p.id)).driveTendency - 0.5) * 0.2;
+  return world.rng() < urge + habit + (overplayed ? 0.25 : 0);
 }
 
 function pickSpot(ctx: Ctx, p: PlayerRuntime): Vec2 {
   const { court, hoop, offense, defense, world } = ctx;
-  const cfg = ctx.cfg(p.id);
+  const { three, mid, finishing } = resolveTraits(ctx.cfg(p.id));
   if (p.offenseTask === 'post_up') {
     const edge = court.paintWidth / 2 + 0.3;
     return clampToCourt({ x: p.pos.x >= 0 ? edge : -edge, y: 3.1 }, court);
@@ -362,7 +384,12 @@ function pickSpot(ctx: Ctx, p: PlayerRuntime): Vec2 {
 
   const cornerX = (court.threePointCornerX ?? court.threePointRadius - 0.3) + 0.25;
   const r3 = court.threePointRadius + 0.45;
+  const elbows = [
+    { x: -2.7, y: hoop.y + 3.7 },
+    { x: 2.7, y: hoop.y + 3.7 },
+  ];
   const candidates: Vec2[] = [
+    ...(mid > 0.88 ? elbows : []),
     { x: -cornerX, y: 1.7 },
     { x: cornerX, y: 1.7 },
     { x: -r3 * 0.72, y: hoop.y + r3 * 0.7 },
@@ -375,10 +402,12 @@ function pickSpot(ctx: Ctx, p: PlayerRuntime): Vec2 {
   let best = candidates[0];
   let bestScore = -999;
   for (const c of candidates) {
-    // Shooters look for the arc; finishers hang around the rim.
+    // Shooters look for the arc, mid-range scorers the elbows, finishers the rim.
     let score = isThreePointer(c, court)
-      ? (cfg.shooting - 0.55) * 6 + (p.offenseTask === 'spot_up' ? 1.5 : 0)
-      : (resolveTraits(cfg).finishing - 0.6) * 5 + (p.offenseTask === 'screener_roll' ? 1.5 : 0);
+      ? (three - 0.55) * 6 + (p.offenseTask === 'spot_up' ? 1.5 : 0)
+      : dist(c, hoop) > 4
+      ? (mid - 0.6) * 9
+      : (finishing - 0.6) * 5 + (p.offenseTask === 'screener_roll' ? 1.5 : 0);
     let mateGap = 99;
     for (const mate of offense) {
       if (mate.id === p.id) continue;

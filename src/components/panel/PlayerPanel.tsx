@@ -1,14 +1,23 @@
 import React, { useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { archetypePatch, ARCHETYPES } from '../../data/archetypes';
 import { getStepStartSnapshot, resolvePassChain } from '../../engine/simulation';
 import { resolveTraits } from '../../engine/traits';
 import { getStepDisplay, TRANSLATIONS } from '../../i18n/translations';
 import { useSimStore } from '../../store/useSimStore';
-import { OffenseTask, PlayerConfig, PlayerTraits } from '../../types/basketball';
+import { ArchetypeId, OffenseTask, PlayerConfig, PlayerTraits, TeamSide } from '../../types/basketball';
 import { Hint, Segmented, SelectRow, SliderRow } from '../ui';
 
-type PlayerSection = 'traits' | 'shots' | 'action';
-const SHOT_HABITS: (keyof PlayerTraits)[] = ['shotPriority', 'shotTendency'];
+type PlayerSection = 'traits' | 'habits' | 'action';
+const SKILLS: Record<TeamSide, (keyof PlayerTraits)[]> = {
+  offense: ['three', 'mid', 'finishing', 'passing', 'handling'],
+  defense: ['defense'],
+};
+const HABITS: Record<TeamSide, (keyof PlayerTraits)[]> = {
+  offense: ['shotPriority', 'shotTendency', 'driveTendency'],
+  defense: ['pressure', 'help', 'gamble'],
+};
+const ARCHETYPE_IDS = Object.keys(ARCHETYPES) as ArchetypeId[];
 
 export const PlayerPanel: React.FC = () => {
   const { language, players, selectedPlayerId, selectPlayer } = useSimStore(
@@ -23,6 +32,7 @@ export const PlayerPanel: React.FC = () => {
   const t = TRANSLATIONS[language];
   const selected = players.find((p) => p.id === selectedPlayerId);
   const onOffense = selected?.team === 'offense';
+  const shown = section === 'action' && !onOffense ? 'traits' : section;
 
   return (
     <div className="space-y-3">
@@ -53,28 +63,28 @@ export const PlayerPanel: React.FC = () => {
       </div>
 
       {!selected && <Hint>{t.noPlayer}</Hint>}
-      {selected && onOffense && (
+      {selected && (
         <Segmented<PlayerSection>
           options={[
             { id: 'traits', label: t.sectionTraits },
-            { id: 'shots', label: t.sectionShots },
-            { id: 'action', label: t.sectionAction },
+            { id: 'habits', label: t.sectionHabits },
+            ...(onOffense ? [{ id: 'action' as const, label: t.sectionAction }] : []),
           ]}
-          value={section}
+          value={shown}
           onChange={setSection}
         />
       )}
       {selected &&
-        (onOffense && section === 'action' ? (
+        (shown === 'action' ? (
           <ActionSection player={selected} />
         ) : (
-          <TraitSection player={selected} shots={onOffense && section === 'shots'} />
+          <TraitSection player={selected} habits={shown === 'habits'} />
         ))}
     </div>
   );
 };
 
-const TraitSection: React.FC<{ player: PlayerConfig; shots: boolean }> = ({ player, shots }) => {
+const TraitSection: React.FC<{ player: PlayerConfig; habits: boolean }> = ({ player, habits }) => {
   const { language, players, updatePlayer, setPlayerTask } = useSimStore(
     useShallow((s) => ({
       language: s.language,
@@ -84,32 +94,63 @@ const TraitSection: React.FC<{ player: PlayerConfig; shots: boolean }> = ({ play
     }))
   );
   const t = TRANSLATIONS[language];
+  const { team, archetype } = player;
   const traits = resolveTraits(player);
-  const trait = (key: keyof PlayerTraits) => (
+  const slider = (key: keyof PlayerTraits, min: number, max: number) => (
     <SliderRow
       key={key}
       label={t.traits[key]}
-      min={SHOT_HABITS.includes(key) ? 0 : 0.3}
-      max={SHOT_HABITS.includes(key) ? 1 : 0.99}
+      min={min}
+      max={max}
       value={traits[key]}
       onChange={(v) => updatePlayer(player.id, { traits: { ...player.traits, [key]: v } })}
     />
   );
-  const speed = (
-    <SliderRow
-      label={t.speed}
-      display={player.speed.toFixed(1)}
-      min={3.8}
-      max={6.8}
-      step={0.1}
-      value={player.speed}
-      onChange={(v) => updatePlayer(player.id, { speed: v })}
-    />
+  const reset = player.traits && Object.keys(player.traits).length > 0 && (
+    <button
+      onClick={() => updatePlayer(player.id, { traits: undefined })}
+      className="h-10 text-[13px] font-medium text-amber-300 hover:text-amber-200"
+    >
+      {t.resetTraits}
+    </button>
   );
 
-  if (player.team === 'defense') {
+  if (habits) {
     return (
       <div className="space-y-1">
+        {team === 'offense' && (
+          <SelectRow
+            label={t.role}
+            value={player.offenseTask}
+            onChange={(id) => setPlayerTask(player.id, id as OffenseTask)}
+            options={Object.entries(t.offenseTasks).map(([id, task]) => ({ id, label: task.label }))}
+          />
+        )}
+        {HABITS[team].map((key) => slider(key, 0, 1))}
+        <Hint>{team === 'offense' ? t.shotHint : t.defenseHint}</Hint>
+        {reset}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1">
+      <SelectRow
+        label={t.archetype}
+        value={archetype ?? ''}
+        onChange={(id) =>
+          updatePlayer(player.id, archetypePatch(player, (id || undefined) as ArchetypeId | undefined))
+        }
+        options={[
+          { id: '', label: t.archetypeNone },
+          ...ARCHETYPE_IDS.filter((id) => ARCHETYPES[id].team === team).map((id) => ({
+            id,
+            label: t.archetypes[id].label,
+          })),
+        ]}
+      />
+      {archetype && <Hint>{t.archetypes[archetype]?.desc}</Hint>}
+      {team === 'defense' && (
         <SelectRow
           label={t.matchup}
           value={player.defendTargetId ?? ''}
@@ -118,40 +159,18 @@ const TraitSection: React.FC<{ player: PlayerConfig; shots: boolean }> = ({ play
             .filter((p) => p.team === 'offense')
             .map((p) => ({ id: p.id, label: `${p.position} #${p.number}` }))}
         />
-        {speed}
-        {trait('defense')}
-      </div>
-    );
-  }
-
-  if (shots) {
-    return (
-      <div className="space-y-1">
-        <SelectRow
-          label={t.role}
-          value={player.offenseTask}
-          onChange={(id) => setPlayerTask(player.id, id as OffenseTask)}
-          options={Object.entries(t.offenseTasks).map(([id, task]) => ({ id, label: task.label }))}
-        />
-        {SHOT_HABITS.map(trait)}
-        <Hint>{t.shotHint}</Hint>
-      </div>
-    );
-  }
-
-  return (
-    <div>
-      {speed}
+      )}
       <SliderRow
-        label={t.shooting}
-        min={0.45}
-        max={0.95}
-        value={player.shooting}
-        onChange={(v) => updatePlayer(player.id, { shooting: v })}
+        label={t.speed}
+        display={player.speed.toFixed(1)}
+        min={3.8}
+        max={6.8}
+        step={0.1}
+        value={player.speed}
+        onChange={(v) => updatePlayer(player.id, { speed: v })}
       />
-      {trait('finishing')}
-      {trait('passing')}
-      {trait('handling')}
+      {SKILLS[team].map((key) => slider(key, 0.3, 0.99))}
+      {reset}
     </div>
   );
 };

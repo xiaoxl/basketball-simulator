@@ -13,7 +13,7 @@ import { clampToCourt, getHoopPos, isThreePointer } from '../data/courtSpecs';
 import { endWithTurnover, initiatePass, moveToward, pushEvent, steerToward } from './actions';
 import { add, dist, lerpVec, normalize, pointToSegmentDist, scale, sub } from './math';
 import { stepReadReactOffense } from './readReact';
-import { resolveTraits } from './traits';
+import { resolveTraits, shootingGravity } from './traits';
 
 const MIN_PLAYER_SEP = 0.72; // meters
 export const SHOT_CLOCK = 24; // seconds
@@ -496,6 +496,7 @@ export function stepWorld(
   const activeScreeners = offense.filter((o) => o.isScreening);
 
   const freestyle = world.phase === 'read_react';
+  const traitsOf = (id: string) => resolveTraits(cfgMap.get(id)!);
 
   // One zone defender closes out on the ball; the rest keep the zone's shape
   const zoneTargets = defense.map((_, idx) =>
@@ -506,7 +507,8 @@ export function stepWorld(
     let best = 3.4;
     zoneTargets.forEach((anchor, idx) => {
       if (defenseScheme === 'box_and_1' && idx === 0) return;
-      const d = dist(anchor, ballHolder.pos);
+      const eager = freestyle ? traitsOf(defense[idx].id).help - 0.5 : 0;
+      const d = dist(anchor, ballHolder.pos) - eager;
       if (d < best) {
         best = d;
         zoneCloser = idx;
@@ -514,14 +516,21 @@ export function stepWorld(
     });
   }
 
-  // On a drive only the closest off-ball defender leaves to help, so kick-outs stay open
+  // On a drive one off-ball defender leaves to help, so kick-outs stay open: usually the
+  // closest, but willing helpers go from farther and nobody likes to leave a great shooter
   let helperId: string | null = null;
-  if (ballHolder && dist(ballHolder.pos, hoop) < 4.2) {
+  if (ballHolder && dist(ballHolder.pos, hoop) < 5.5) {
+    const ballDist = dist(ballHolder.pos, hoop);
     const helpSpot = lerpVec(ballHolder.pos, hoop, 0.45);
     let best = 4.5;
     for (const d of defense) {
       if (d.defendTargetId === ballHolder.id) continue;
-      const gap = dist(d.pos, helpSpot);
+      if (ballDist > 4.2 + (freestyle ? (traitsOf(d.id).help - 0.5) * 2.6 : 0)) continue;
+      const mark = d.defendTargetId ? cfgMap.get(d.defendTargetId) : undefined;
+      const reluctance = freestyle
+        ? (0.5 - traitsOf(d.id).help) * 4 + (mark ? shootingGravity(resolveTraits(mark).three) : 0)
+        : 0;
+      const gap = dist(d.pos, helpSpot) + reluctance;
       if (gap < best) {
         best = gap;
         helperId = d.id;
@@ -531,7 +540,7 @@ export function stepWorld(
 
   defense.forEach((d, idx) => {
     const cfg = cfgMap.get(d.id)!;
-    const skill = resolveTraits(cfg).defense;
+    const { defense: skill, pressure, help, gamble } = resolveTraits(cfg);
     d.beatenLeft = Math.max(0, d.beatenLeft - dt);
     let speed = cfg.speed;
     if (freestyle) {
@@ -551,9 +560,16 @@ export function stepWorld(
 
     if (isZoneDefender) {
       let target = zoneTargets[idx];
+      if (freestyle) {
+        // Zones stretch toward a great shooter in their area instead of leaving them alone
+        for (const o of offense) {
+          const pull = 0.55 * shootingGravity(traitsOf(o.id).three);
+          if (pull > 0 && dist(o.pos, target) < 4.5) target = lerpVec(target, o.pos, pull);
+        }
+      }
       if (ballHolder && idx === zoneCloser) {
         const toHoop = normalize(sub(hoop, ballHolder.pos));
-        target = clampToCourt(add(ballHolder.pos, scale(toHoop, 1.05)), court);
+        target = clampToCourt(add(ballHolder.pos, scale(toHoop, freestyle ? 1.5 - 0.9 * pressure : 1.05)), court);
         d.actionLabel = 'Close Out';
       } else {
         d.actionLabel = 'Zone';
@@ -621,22 +637,28 @@ export function stepWorld(
       }
     } else if (isGuardingBall) {
       d.actionLabel = d.beatenLeft > 0 ? 'Beaten' : 'On-Ball';
-      // Give poor shooters room outside, crowd the good ones
-      const shooting = cfgMap.get(matchup.id)?.shooting ?? 0.75;
+      // Crowd good shooters and give poor ones room outside, each defender in their own style
+      const three = traitsOf(matchup.id).three;
       const sag =
-        freestyle && dist(matchup.pos, hoop) > 5
-          ? Math.max(0, Math.min(0.8, (0.82 - shooting) * 2.5))
+        dist(matchup.pos, hoop) > 5
+          ? Math.max(0, Math.min(0.8, (0.82 - three) * 2.5)) - 0.2 * shootingGravity(three)
           : 0;
-      targetPos = add(matchup.pos, scale(toHoop, 1.05 + sag));
+      const gap = freestyle ? Math.max(0.8, 1.05 + sag + (0.5 - pressure) * 0.9) : 1.05;
+      targetPos = add(matchup.pos, scale(toHoop, gap));
     } else {
-      const rimPull = scale(toHoop, 1.75);
-      const ballPull = scale(normalize(sub(world.ball.pos, matchup.pos)), 0.55);
+      // Off the ball: helpers sink toward the rim, gamblers shade into the passing lane, and
+      // a great shooter keeps their defender close, which opens the floor for everyone else
+      const gravity = shootingGravity(traitsOf(matchup.id).three);
+      const sink = freestyle ? 2 + (help - 0.5) * 1.2 - (pressure - 0.5) * 1.2 - 1.1 * gravity : 1.75;
+      const shade = freestyle ? 0.55 + (gamble - 0.5) * 0.7 : 0.55;
+      const rimPull = scale(toHoop, Math.max(0.7, sink));
+      const ballPull = scale(normalize(sub(world.ball.pos, matchup.pos)), shade);
       targetPos = add(matchup.pos, add(rimPull, ballPull));
-      d.actionLabel = '';
+      d.actionLabel = d.beatenLeft > 0 ? 'Lunge' : '';
 
       if (ballHolder && d.id === helperId) {
         const helpSpot = lerpVec(ballHolder.pos, hoop, 0.45);
-        targetPos = lerpVec(targetPos, helpSpot, 0.65);
+        targetPos = lerpVec(targetPos, helpSpot, freestyle ? 0.5 + 0.3 * help : 0.65);
         d.actionLabel = 'Help';
       }
     }

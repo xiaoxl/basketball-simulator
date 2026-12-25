@@ -14,6 +14,11 @@ import { createInitialWorld, stepWorld } from './simulation';
 export const court = COURT_SPECS.FIBA;
 export const preset = (id: string) => PLAY_PRESETS.find((p) => p.id === id)!;
 export const sandbox = preset('blank_sandbox');
+/** The sandbox with no player types, so a test can change one thing at a time. */
+export const balancedSandbox: PlayPreset = {
+  ...sandbox,
+  players: sandbox.players.map((p) => ({ ...p, archetype: undefined })),
+};
 
 interface Options {
   seed?: number;

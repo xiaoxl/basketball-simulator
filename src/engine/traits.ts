@@ -1,3 +1,4 @@
+import { ARCHETYPES } from '../data/archetypes';
 import { getHoopPos, isThreePointer } from '../data/courtSpecs';
 import {
   CourtSpec,
@@ -12,17 +13,50 @@ import { dist, dot, pointToSegmentDist, sub } from './math';
 /** Within this distance of the hoop a shot counts as a layup / finish. */
 export const RIM_RANGE = 2.25;
 
-/** Typical traits by position, used for any trait a player does not set explicitly. */
-export const POSITION_TRAITS: Record<PositionLabel, PlayerTraits> = {
-  PG: { finishing: 0.68, passing: 0.85, handling: 0.88, defense: 0.68, shotPriority: 0.6, shotTendency: 0.5 },
-  SG: { finishing: 0.7, passing: 0.7, handling: 0.76, defense: 0.68, shotPriority: 0.65, shotTendency: 0.6 },
-  SF: { finishing: 0.74, passing: 0.66, handling: 0.7, defense: 0.72, shotPriority: 0.6, shotTendency: 0.55 },
-  PF: { finishing: 0.78, passing: 0.6, handling: 0.55, defense: 0.72, shotPriority: 0.5, shotTendency: 0.5 },
-  C: { finishing: 0.84, passing: 0.55, handling: 0.42, defense: 0.78, shotPriority: 0.5, shotTendency: 0.5 },
+type PositionTraits = Omit<PlayerTraits, 'three' | 'mid'>;
+
+const NEUTRAL_DEFENSE = { pressure: 0.5, help: 0.5, gamble: 0.5 };
+
+/** Typical traits by position. Shooting defaults come from the player's `shooting`. */
+export const POSITION_TRAITS: Record<PositionLabel, PositionTraits> = {
+  PG: { finishing: 0.68, passing: 0.85, handling: 0.88, defense: 0.68, shotPriority: 0.6, shotTendency: 0.5, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
+  SG: { finishing: 0.7, passing: 0.7, handling: 0.76, defense: 0.68, shotPriority: 0.65, shotTendency: 0.6, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
+  SF: { finishing: 0.74, passing: 0.66, handling: 0.7, defense: 0.72, shotPriority: 0.6, shotTendency: 0.55, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
+  PF: { finishing: 0.78, passing: 0.6, handling: 0.55, defense: 0.72, shotPriority: 0.5, shotTendency: 0.5, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
+  C: { finishing: 0.84, passing: 0.55, handling: 0.42, defense: 0.78, shotPriority: 0.5, shotTendency: 0.5, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
 };
 
+/** Position defaults, then the player's type, then their own tweaks. */
 export function resolveTraits(cfg: PlayerConfig): PlayerTraits {
-  return { ...POSITION_TRAITS[cfg.position], ...cfg.traits };
+  // Asked for many times per frame. Configs are replaced, never edited, so caching is safe.
+  let traits = resolved.get(cfg);
+  if (!traits) {
+    traits = combineTraits(cfg);
+    resolved.set(cfg, traits);
+  }
+  return traits;
+}
+
+const resolved = new WeakMap<PlayerConfig, PlayerTraits>();
+
+function combineTraits(cfg: PlayerConfig): PlayerTraits {
+  return {
+    three: cfg.shooting,
+    mid: cfg.shooting,
+    ...POSITION_TRAITS[cfg.position],
+    ...(cfg.archetype && ARCHETYPES[cfg.archetype]?.traits),
+    ...cfg.traits,
+  };
+}
+
+/** How far a shooter's reputation pulls the defense out: 0 for most players, about 1 for the best. */
+export function shootingGravity(three: number): number {
+  return Math.max(0, Math.min(1, (three - 0.84) / 0.12));
+}
+
+/** Extra meters behind the arc an elite shooter is comfortable from. */
+export function extraRange(three: number): number {
+  return shootingGravity(three) * 0.9;
 }
 
 export function nearestPlayer(
@@ -55,22 +89,36 @@ export interface ShotLook {
 export function evaluateShot(
   shooter: PlayerRuntime,
   cfg: PlayerConfig,
-  /** Defense skill (0..1) of the closest defender */
-  defenderSkill: number,
+  defenders: PlayerRuntime[],
+  traitsOf: (id: string) => Pick<PlayerTraits, 'defense' | 'help'>,
   court: CourtSpec
 ): ShotLook {
   const d = dist(shooter.pos, getHoopPos(court));
   const points: 2 | 3 = isThreePointer(shooter.pos, court) ? 3 : 2;
-  const contest = (1 - shooter.openness) * (0.65 + 0.5 * defenderSkill);
+  const { player: closest } = nearestPlayer(shooter.pos, defenders);
+  const contest = (1 - shooter.openness) * (0.3 + (closest ? traitsOf(closest.id).defense : 0));
+
+  const { three, mid, finishing } = resolveTraits(cfg);
 
   let p: number;
   if (points === 3) {
-    const tooDeep = Math.max(0, d - court.threePointRadius - 0.6);
-    p = (0.06 + 0.4 * cfg.shooting) * (1 - 0.55 * contest) - tooDeep * 0.12;
+    // Elite shooters release quickly, so a hand in the face bothers them less
+    const gravity = shootingGravity(three);
+    const tooDeep = Math.max(0, d - court.threePointRadius - 0.6 - extraRange(three));
+    p = (0.06 + 0.4 * three + 0.07 * gravity) * (1 - (0.55 - 0.17 * gravity) * contest) - tooDeep * 0.12;
   } else if (d < RIM_RANGE) {
-    p = (0.44 + 0.38 * resolveTraits(cfg).finishing) * (1 - 0.3 * contest);
+    // A true rim protector nearby alters shots even when guarding someone else
+    let protection = 0;
+    for (const defender of defenders) {
+      if (dist(defender.pos, shooter.pos) > 2) continue;
+      const { defense, help } = traitsOf(defender.id);
+      protection = Math.max(protection, defense * help - 0.45);
+    }
+    p = (0.44 + 0.38 * finishing) * (1 - 0.3 * contest) * (1 - 0.5 * protection);
   } else {
-    p = (0.16 + 0.42 * cfg.shooting) * (1 - 0.4 * contest);
+    // The best mid-range scorers get their shot off over a hand
+    const composure = Math.max(0, mid - 0.88) * 1.5;
+    p = (0.16 + 0.42 * mid) * (1 - (0.32 - composure) * contest);
   }
   const makeProb = Math.max(0.03, Math.min(0.92, p));
   return { makeProb, points, value: makeProb * points };
@@ -82,7 +130,7 @@ export function evaluatePassRisk(
   to: Vec2,
   passing: number,
   defenders: PlayerRuntime[],
-  defenseSkill: (id: string) => number
+  traitsOf: (id: string) => Pick<PlayerTraits, 'defense' | 'gamble'>
 ): { risk: number; defenderId: string | null } {
   const lane = sub(to, from);
   const lenSq = Math.max(1e-6, dot(lane, lane));
@@ -90,13 +138,14 @@ export function evaluatePassRisk(
   let defenderId: string | null = null;
   for (const d of defenders) {
     const gap = pointToSegmentDist(d.pos, from, to);
-    const reach = 0.95;
+    const { defense, gamble } = traitsOf(d.id);
+    const reach = 0.95 + (gamble - 0.5) * 0.7;
     if (gap >= reach) continue;
     // A defender right on the passer or the receiver can bother a pass, but seldom catches it:
     // passers go around or over them. Mid-lane defenders have time to step in.
     const t = dot(sub(d.pos, from), lane) / lenSq;
     const inLane = t > 0.2 && t < 0.85 ? 1 : 0.12;
-    const r = (1 - gap / reach) * inLane * (0.15 + 0.2 * defenseSkill(d.id)) * (1.15 - 0.9 * passing);
+    const r = (1 - gap / reach) * inLane * Math.max(0.03, 0.09 + 0.12 * defense + 0.28 * (gamble - 0.5)) * (1.15 - 0.9 * passing);
     if (r > risk) {
       risk = r;
       defenderId = d.id;

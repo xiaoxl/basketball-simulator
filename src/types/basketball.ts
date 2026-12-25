@@ -67,20 +67,43 @@ export interface PlayStep {
   actions: Record<string, StepPlayerAction>;
 }
 
+/** Ready-made player types; see `ARCHETYPES` */
+export type ArchetypeId =
+  | 'sharpshooter'
+  | 'slasher'
+  | 'playmaker'
+  | 'mid_scorer'
+  | 'finisher'
+  | 'lockdown'
+  | 'ball_hawk'
+  | 'rim_protector';
+
 /** Abilities and habits that shape decisions and outcomes in Read & React, each 0..1 */
 export interface PlayerTraits {
+  /** Three-point shooting */
+  three: number;
+  /** Mid-range shooting */
+  mid: number;
   /** Scoring at the rim */
   finishing: number;
   /** Pass accuracy and how fast the player reads the floor */
   passing: number;
   /** Beating a defender and protecting the ball */
   handling: number;
-  /** Staying in front, contesting shots, and stealing */
+  /** Staying in front and contesting shots */
   defense: number;
   /** Place in the pecking order: how much teammates look to get this player the ball */
   shotPriority: number;
   /** With the ball: 0 = pass first, 1 = shoot first */
   shotTendency: number;
+  /** 0 = stays outside, 1 = attacks the rim at every chance */
+  driveTendency: number;
+  /** On the ball: 0 = lays off to stop the drive, 1 = right up on the shooter */
+  pressure: number;
+  /** 0 = stays with their own player, 1 = leaves early to help at the rim */
+  help: number;
+  /** 0 = plays it safe, 1 = jumps passing lanes and reaches, and gets beaten when it fails */
+  gamble: number;
 }
 
 export interface PlayerConfig {
@@ -96,9 +119,11 @@ export interface PlayerConfig {
   defendTargetId?: string;
   /** Player movement speed in m/s */
   speed: number;
-  /** Jump-shot skill (mid-range and 3PT) 0..1 */
+  /** General jump-shot skill 0..1: the default for the `three` and `mid` traits */
   shooting: number;
-  /** Other traits; any left out fall back to typical values for the position */
+  /** Player type, which sets the traits it is known for */
+  archetype?: ArchetypeId;
+  /** Individual tweaks; any left out come from the type, then from the position */
   traits?: Partial<PlayerTraits>;
 }
 

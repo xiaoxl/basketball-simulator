@@ -31,6 +31,18 @@ describe('store', () => {
     });
   });
 
+  it('keeps player types through export and import', () => {
+    store().updatePlayer('o3', { archetype: 'slasher', traits: { three: 0.9 } });
+    const json = store().exportPlayJson();
+    store().updatePlayer('o3', { archetype: undefined, traits: undefined });
+
+    expect(store().importPlayJson(json)).toBe(true);
+    expect(store().players.find((p) => p.id === 'o3')).toMatchObject({
+      archetype: 'slasher',
+      traits: { three: 0.9 },
+    });
+  });
+
   it('folds the panel away when playing starts', () => {
     store().openPanel('defense');
     expect(store()).toMatchObject({ panelTab: 'defense', panelOpen: true });

@@ -35,6 +35,7 @@ const ACTIONS_ZH: Record<string, string> = {
   Hedge: '延误',
   Show: '上提',
   Beaten: '被过',
+  Lunge: '扑空',
   'On-Ball': '盯球',
   Help: '协防',
 };

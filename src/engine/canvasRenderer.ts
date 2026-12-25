@@ -1,5 +1,5 @@
 import { actionText, resultText } from '../i18n/gameText';
-import type { Language } from '../i18n/translations';
+import { TRANSLATIONS, type Language } from '../i18n/translations';
 import {
   CourtSpec,
   PlayerConfig,
@@ -587,6 +587,8 @@ function drawPlayers(
   const compact = tf.scale < 32;
   const radius = Math.max(13, Math.min(22, tf.scale * 0.44));
 
+  const types = new Map(options.configs.map((c) => [c.id, c.archetype]));
+
   for (const p of world.players) {
     const scr = courtToScreen(p.pos, tf);
     const isSelected = p.id === selectedPlayerId;
@@ -667,13 +669,19 @@ function drawPlayers(
 
     // Status pill under player (when active or selected)
     // On small courts only the ones that matter are labelled, so players stay readable
-    const label = actionText(p.actionLabel, language);
+    // Before play starts, show who the special players are
+    const type = world.phase === 'setup' ? types.get(p.id) : undefined;
+    const label = type
+      ? TRANSLATIONS[language].archetypes[type]?.label
+      : actionText(p.actionLabel, language);
+    // Defenders stand between their player and the hoop, so their type goes above them
+    const typeAbove = !!type && p.team === 'defense';
     if (label && (!compact || isSelected || p.hasBall || p.isScreening)) {
       ctx.save();
       ctx.font = '600 10px system-ui, sans-serif';
       const w = ctx.measureText(label).width + 10;
       const bx = scr.x - w / 2;
-      const by = scr.y + radius + 5;
+      const by = typeAbove ? scr.y - radius - 22 : scr.y + radius + 5;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
       ctx.beginPath();
       ctx.roundRect(bx, by, w, 16, 4);
@@ -694,7 +702,7 @@ function drawPlayers(
       ctx.font = '600 10px system-ui, sans-serif';
       const tw = ctx.measureText(tip).width + 12;
       const tx = scr.x - tw / 2;
-      const ty = scr.y - radius - 22;
+      const ty = scr.y - radius - (typeAbove ? 41 : 22);
       ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
       ctx.beginPath();
       ctx.roundRect(tx, ty, tw, 17, 4);

@@ -1,4 +1,5 @@
 import {
+  ArchetypeId,
   CourtStandardId,
   DefenseScheme,
   OffenseTask,
@@ -33,14 +34,18 @@ export interface Translations {
   giveBall: string;
   noPlayer: string;
   sectionTraits: string;
-  sectionShots: string;
+  sectionHabits: string;
   sectionAction: string;
   role: string;
   matchup: string;
   speed: string;
-  shooting: string;
+  archetype: string;
+  archetypeNone: string;
+  archetypes: Record<ArchetypeId, { label: string; desc: string }>;
+  resetTraits: string;
   traits: Record<keyof PlayerTraits, string>;
   shotHint: string;
+  defenseHint: string;
 
   route: string;
   routePoints: (n: number) => string;
@@ -131,21 +136,40 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     giveBall: 'Give ball',
     noPlayer: 'Pick a player here or tap one on the court.',
     sectionTraits: 'Skills',
-    sectionShots: 'Shooting role',
+    sectionHabits: 'Tendencies',
     sectionAction: 'This step',
     role: 'Role',
     matchup: 'Guards',
     speed: 'Speed',
-    shooting: 'Shooting',
+    archetype: 'Type',
+    archetypeNone: 'Balanced',
+    archetypes: {
+      sharpshooter: { label: 'Sharpshooter', desc: 'Deadly from three with deep range and a quick release. Defenders cannot leave them.' },
+      slasher: { label: 'Slasher', desc: 'Attacks the rim and cuts hard. Weak from three, so defenders lay off.' },
+      playmaker: { label: 'Playmaker', desc: 'Great passer and handler who looks for teammates before shooting.' },
+      mid_scorer: { label: 'Mid-range scorer', desc: 'Pulls up off the dribble and works from the elbows.' },
+      finisher: { label: 'Inside finisher', desc: 'Dominant at the rim, little threat outside.' },
+      lockdown: { label: 'Lockdown', desc: 'Smothers their own player and rarely leaves to help.' },
+      ball_hawk: { label: 'Ball hawk', desc: 'Jumps passing lanes and reaches for steals. Gets beaten when it fails.' },
+      rim_protector: { label: 'Rim protector', desc: 'Lays off, guards the paint and helps early. Gives up outside shots.' },
+    },
+    resetTraits: 'Undo my tweaks',
     traits: {
+      three: 'Three',
+      mid: 'Mid-range',
       finishing: 'Finishing',
       passing: 'Passing',
       handling: 'Handling',
       defense: 'Defense',
       shotPriority: 'Priority',
-      shotTendency: 'Tendency',
+      shotTendency: 'Shoot first',
+      driveTendency: 'Drive',
+      pressure: 'Pressure',
+      help: 'Help',
+      gamble: 'Gamble',
     },
-    shotHint: 'Priority: how much teammates look for them. Tendency: pass first (low) or shoot first (high).',
+    shotHint: 'Priority: how much teammates look for them. Shoot first: low passes, high shoots. Drive: low stays outside.',
+    defenseHint: 'Pressure: low lays off, high crowds. Help: how readily they leave to help. Gamble: more steals, but beaten more often.',
 
     route: 'Route',
     routePoints: (n) => `${n} points`,
@@ -268,21 +292,40 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     giveBall: '设为持球',
     noPlayer: '在这里或球场上点选一名球员。',
     sectionTraits: '能力',
-    sectionShots: '出手',
+    sectionHabits: '倾向',
     sectionAction: '本步动作',
     role: '角色',
     matchup: '盯防',
     speed: '速度',
-    shooting: '投篮',
+    archetype: '类型',
+    archetypeNone: '均衡型',
+    archetypes: {
+      sharpshooter: { label: '三分射手', desc: '三分极准、射程远、出手快，防守人不敢离开他。' },
+      slasher: { label: '突破手', desc: '爱冲篮筐、爱空切；三分弱，防守人会放空他。' },
+      playmaker: { label: '组织者', desc: '传球和控球顶尖，先找队友再考虑自己投。' },
+      mid_scorer: { label: '中投手', desc: '运球急停跳投，爱在罚球线两侧要球。' },
+      finisher: { label: '内线终结者', desc: '篮下统治力强，外线没有威胁。' },
+      lockdown: { label: '贴身铁闸', desc: '死缠自己盯的人，很少去协防。' },
+      ball_hawk: { label: '抢断手', desc: '爱抢传球路线、爱掏球，扑空就会被过。' },
+      rim_protector: { label: '护筐者', desc: '退守禁区、早早协防，会放外线投篮。' },
+    },
+    resetTraits: '撤销我的微调',
     traits: {
+      three: '三分',
+      mid: '中距离',
       finishing: '终结',
       passing: '传球',
       handling: '控球',
       defense: '防守',
       shotPriority: '出手权',
       shotTendency: '出手倾向',
+      driveTendency: '突破倾向',
+      pressure: '贴防',
+      help: '协防',
+      gamble: '抢断',
     },
-    shotHint: '出手权：队友多想把球交给他。出手倾向：低为先传，高为先投。',
+    shotHint: '出手权：队友多想把球交给他。出手倾向：低为先传，高为先投。突破倾向：低为留在外线。',
+    defenseHint: '贴防：低为退守，高为紧逼。协防：多愿意离开自己的人去帮忙。抢断：越高抢得越多，也越容易被过。',
 
     route: '路线',
     routePoints: (n) => `${n} 个点`,
