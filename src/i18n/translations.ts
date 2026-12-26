@@ -41,6 +41,7 @@ export interface Translations {
   role: string;
   matchup: string;
   speed: string;
+  weight: string;
   archetype: string;
   archetypeNone: string;
   archetypes: Record<ArchetypeId, { label: string; desc: string }>;
@@ -148,6 +149,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     role: 'Role',
     matchup: 'Guards',
     speed: 'Speed',
+    weight: 'Weight',
     archetype: 'Type',
     archetypeNone: 'Balanced',
     archetypes: {
@@ -168,6 +170,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       passing: 'Passing',
       handling: 'Handling',
       defense: 'Defense',
+      strength: 'Strength',
       shotPriority: 'Priority',
       shotTendency: 'Shoot first',
       driveTendency: 'Drive',
@@ -310,6 +313,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     role: '角色',
     matchup: '盯防',
     speed: '速度',
+    weight: '体重',
     archetype: '类型',
     archetypeNone: '均衡型',
     archetypes: {
@@ -330,6 +334,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       passing: '传球',
       handling: '控球',
       defense: '防守',
+      strength: '力量',
       shotPriority: '出手权',
       shotTendency: '出手倾向',
       driveTendency: '突破倾向',

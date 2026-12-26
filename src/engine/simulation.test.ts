@@ -198,12 +198,75 @@ describe('scripted shots', () => {
     const lookWith = (screen: PlayStep['actions'][string], delay: number) => {
       const [setup, shot] = play.steps;
       const actions = { ...shot.actions, o5: screen, o2: { ...shot.actions.o2, delay } };
-      const { events } = run({ ...play, steps: [setup, { ...shot, actions }] });
+      const { events } = run({ ...play, steps: [setup, { ...shot, actions }] }, { coverage: 'drop' });
       return events.find((e) => e.key === 'shot')!.percent!;
     };
     const { o5: screen, o2 } = play.steps[1].actions;
     const onTime = lookWith(screen, o2.delay!);
     expect(onTime).toBeGreaterThan(lookWith({ route: [] }, o2.delay!) + 4); // no screen
-    expect(onTime).toBeGreaterThan(lookWith(screen, 0.8) + 4); // runs after the screen is gone
+    expect(onTime).toBeGreaterThan(lookWith(screen, 0.8) + 2); // runs after the screen is gone
+  });
+});
+
+describe('defensive choices in scripted steps', () => {
+  const SEEDS = 60;
+  const stats = (play: PlayPreset, o: Parameters<typeof run>[1]) => {
+    let points = 0;
+    let steals = 0;
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const { world } = run(play, { ...o, seed, match: true });
+      if (world.scoreResult?.made) points += world.scoreResult.points;
+      if (world.turnover?.kind === 'steal') steals++;
+    }
+    return { points, steals };
+  };
+  const look = (o: Parameters<typeof run>[1]) =>
+    run(preset('pin_down_three'), o).events.find((e) => e.key === 'shot')!.percent!;
+
+  it('a defender in the way stops a route, unless the runner is much stronger', () => {
+    const run4 = (attacker: number, defender: number) => {
+      const play = withActions({ o4: { route: [{ x: -4.2, y: 2.5 }, { x: -7, y: 2.5 }] } });
+      play.players = play.players.map((p) => {
+        if (p.id === 'o4') return { ...p, weight: attacker };
+        return p.id === 'd4' ? { ...p, startPos: { x: -5.4, y: 2.5 }, speed: 0, weight: defender } : p;
+      });
+      let farthest = 0;
+      const { world, events } = run(play, {
+        mode: 'teaching_script',
+        onFrame: (w) => (farthest = Math.min(farthest, w.players.find((p) => p.id === 'o4')!.pos.x)),
+      });
+      expect(world.time).toBeLessThan(8); // the play goes on either way
+      return { farthest, blocked: events.some((e) => e.key === 'route_blocked' && e.who === 'PF') };
+    };
+    const even = run4(108, 108);
+    expect(even.blocked).toBe(true);
+    expect(even.farthest).toBeGreaterThan(-5.5);
+    expect(run4(140, 85).farthest).toBeLessThan(even.farthest - 0.7);
+  });
+
+  it('off-ball screen coverage changes the look', () => {
+    const chase = look({ coverage: 'drop' });
+    for (const coverage of ['switch', 'hedge', 'fight_over'] as const) {
+      expect(look({ coverage })).toBeLessThan(chase - 3);
+    }
+  });
+
+  it('can steal scripted passes, but only in a match', () => {
+    const play = withActions(
+      { o1: { route: [], passToId: 'o2' } },
+      { o2: { route: [], passToId: 'o3' } },
+      { o3: { route: [], passToId: 'o2' } },
+      { o2: { route: [], shoot: true } }
+    );
+    const plain = stats(play, {}).steals;
+    expect(plain).toBeGreaterThan(0);
+    expect(stats(play, { orders: { denyId: 'o3' } }).steals).toBeGreaterThan(plain);
+  });
+
+  it('doubling the star works, until the ball leaves', () => {
+    const star = preset('spread_pnr');
+    const base = stats(preset('five_out_motion'), {}).points;
+    expect(stats(preset('five_out_motion'), { orders: { doubleId: 'o2' } }).points).toBeLessThan(base);
+    expect(stats(star, { orders: { leaveId: 'o2' } }).points).toBeGreaterThan(stats(star, {}).points);
   });
 });

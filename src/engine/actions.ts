@@ -1,7 +1,7 @@
 import { clampToCourt, getHoopPos } from '../data/courtSpecs';
-import { CourtSpec, PlayerRuntime, SimEvent, SimWorld, Vec2 } from '../types/basketball';
-import { add, dist, normalize, scale, sub } from './math';
-import { RIM_RANGE, ShotLook } from './traits';
+import { CourtSpec, PlayerRuntime, PlayerTraits, SimEvent, SimWorld, Vec2 } from '../types/basketball';
+import { add, dist, normalize, pointToSegmentDist, scale, sub } from './math';
+import { evaluatePassRisk, RIM_RANGE, ShotLook } from './traits';
 
 export function pushEvent(
   world: SimWorld,
@@ -83,6 +83,39 @@ export function initiatePass(
     duration: Math.max(0.26, Math.min(0.8, d / 14.0)),
   };
   pushEvent(world, { key: 'pass', who: passer.position, to: receiver.position }, 'pass');
+}
+
+/** A pass the defense can pick off: the lane, the passer, denial and traps all matter. */
+export function throwContestedPass(
+  world: SimWorld,
+  passer: PlayerRuntime,
+  receiver: PlayerRuntime,
+  defense: PlayerRuntime[],
+  traitsOf: (id: string) => PlayerTraits
+) {
+  const { doubleId, denyId } = world.orders;
+  const passing = traitsOf(passer.id).passing;
+  const lane = evaluatePassRisk(passer.pos, receiver.pos, passing, defense, traitsOf);
+  let { risk, defenderId } = lane;
+  const denier =
+    receiver.id === denyId ? defense.find((d) => d.defendTargetId === denyId) : undefined;
+  if (denier && pointToSegmentDist(denier.pos, passer.pos, receiver.pos) < 0.7) {
+    // Waiting right in the lane next to the receiver
+    const denial = (0.09 + 0.12 * traitsOf(denier.id).defense) * (1.15 - 0.6 * passing);
+    if (denial > risk) defenderId = denier.id;
+    risk += denial;
+  }
+  const trappers = defense.filter((d) => dist(d.pos, passer.pos) < 1.8);
+  if (passer.id === doubleId && trappers.length >= 2) {
+    risk += 0.05;
+    defenderId ??= trappers[0].id;
+  }
+  const picked = defenderId && world.rng() < risk ? defenderId : undefined;
+  if (lane.defenderId && !picked && world.rng() < traitsOf(lane.defenderId).gamble - 0.4) {
+    // Jumped the lane and missed: out of the play for a moment
+    defense.find((d) => d.id === lane.defenderId)!.beatenLeft = 0.7;
+  }
+  initiatePass(world, passer, receiver, picked);
 }
 
 export function initiateShot(

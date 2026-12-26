@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { DuelPhase, useDuelStore } from '../store/useDuelStore';
 import { useSimStore } from '../store/useSimStore';
 import {
   CourtTransform,
@@ -9,6 +10,12 @@ import {
 import { dist, smoothRoute } from '../engine/math';
 import { Vec2 } from '../types/basketball';
 import { clampToCourt } from '../data/courtSpecs';
+
+/** Whose players may be touched: everyone in practice, your own side while planning a match. */
+function editableTeam(phase: DuelPhase | null): 'all' | 'offense' | 'defense' | 'none' {
+  if (phase === null) return 'all';
+  return phase === 'offense' || phase === 'defense' ? phase : 'none';
+}
 
 export const CourtCanvas: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -75,6 +82,7 @@ export const CourtCanvas: React.FC = () => {
             visibleLengthRef.current =
               fresh.panelOpen && size.height < 420 ? Math.max(10, farthest + 0.8) : undefined;
           }
+          const duelPhase = useDuelStore.getState().phase;
           const draftType =
             fresh.tool === 'draw_screen'
               ? 'screen'
@@ -95,7 +103,12 @@ export const CourtCanvas: React.FC = () => {
             draftRoute: draftRouteRef.current,
             draftRouteType: draftType,
             draftFromPlayerId: activePlayerIdRef.current,
-            showRoutes: fresh.showRoutes,
+            // The play stays secret until the possession is over
+            showRoutes:
+              duelPhase === null || duelPhase === 'offense'
+                ? fresh.showRoutes
+                : duelPhase === 'result',
+            labelOffense: duelPhase === 'defense',
             showDefenseLinks: fresh.showDefenseLinks,
             showOpenness: fresh.showOpenness,
             showTrails: fresh.showTrails,
@@ -132,9 +145,12 @@ export const CourtCanvas: React.FC = () => {
     radiusMeters = 0.65,
     offenseOnly = false
   ): string | null => {
+    const team = editableTeam(useDuelStore.getState().phase);
     const players = useSimStore
       .getState()
-      .world.players.filter((p) => !offenseOnly || p.team === 'offense');
+      .world.players.filter(
+        (p) => (!offenseOnly || p.team === 'offense') && (team === 'all' || p.team === team)
+      );
     let closest: string | null = null;
     let bestD = Math.max(radiusMeters, 24 / (tfRef.current?.scale ?? 40));
     for (const p of players) {
@@ -149,7 +165,7 @@ export const CourtCanvas: React.FC = () => {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const courtPos = getCourtPosFromEvent(e);
-    if (!courtPos) return;
+    if (!courtPos || editableTeam(useDuelStore.getState().phase) === 'none') return;
 
     const canvas = canvasRef.current;
     if (!e.isPrimary) return; // ignore extra fingers

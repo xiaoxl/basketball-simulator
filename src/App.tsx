@@ -4,13 +4,19 @@ import { CourtCanvas } from './components/CourtCanvas';
 import { EditDock } from './components/EditDock';
 import { Panel } from './components/panel/Panel';
 import { PlayBar } from './components/PlayBar';
+import { DuelBar, DuelResult, DuelScreens } from './components/Duel';
+import { useDuelStore } from './store/useDuelStore';
 import { useSimStore } from './store/useSimStore';
 
 export const App: React.FC = () => {
+  const duelPhase = useDuelStore((s) => s.phase);
+  const editing = duelPhase === null || duelPhase === 'offense';
+
   // Spacebar to toggle Play/Pause, R to Reset
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
+        useDuelStore.getState().phase !== null ||
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLSelectElement ||
         e.target instanceof HTMLTextAreaElement
@@ -32,9 +38,11 @@ export const App: React.FC = () => {
     <div className="app-grid bg-slate-950 text-slate-100">
       <TopBar />
       <CourtCanvas />
-      <EditDock />
-      <Panel />
-      <PlayBar />
+      {editing && <EditDock />}
+      {(editing || duelPhase === 'defense') && <Panel />}
+      {duelPhase === null ? <PlayBar /> : <DuelBar />}
+      <DuelResult />
+      <DuelScreens />
     </div>
   );
 };

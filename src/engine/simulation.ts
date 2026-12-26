@@ -1,5 +1,6 @@
 import {
   CourtSpec,
+  DefenseOrders,
   DefenseScheme,
   PlayerConfig,
   PlayerRuntime,
@@ -17,15 +18,21 @@ import {
   moveToward,
   pushEvent,
   steerToward,
+  throwContestedPass,
 } from './actions';
-import { add, dist, lerpVec, normalize, pointToSegmentDist, scale, sub } from './math';
+import { add, dist, dot, lerpVec, normalize, pointToSegmentDist, scale, sub } from './math';
 import { stepReadReactOffense } from './readReact';
-import { evaluateShot, resolveTraits, shootingGravity } from './traits';
+import { contactShare, evaluateShot, nearestPlayer, resolveTraits, shootingGravity } from './traits';
 
 const MIN_PLAYER_SEP = 0.72; // meters
 export const SHOT_CLOCK = 24; // seconds
 /** How much of their speed a defender keeps while a screen is in the way, on and off the ball. */
-const SCREEN_SLOWDOWN = { onBall: 0.6, offBall: 0.35 };
+const SCREEN_SLOWDOWN = {
+  onBall: 0.6,
+  offBall: { drop: 0.35, fight_over: 0.95, go_under: 0.45, hedge: 0.35 },
+};
+/** A runner who makes no headway for this long (seconds) has been cut off. */
+const ROUTE_BLOCKED_AFTER = 0.7;
 /** Long scripts still leave the offense this much time to improvise. */
 const MIN_READ_REACT_CLOCK = 10;
 
@@ -165,6 +172,8 @@ export function createInitialWorld(
       offenseTask: c.offenseTask,
       defendTargetId: c.defendTargetId,
       routeIndex: 1,
+      routeLeft: Infinity,
+      stuckFor: 0,
       stepRouteDone: false,
       stepPassSent: false,
       screenHoldLeft: 0,
@@ -176,6 +185,7 @@ export function createInitialWorld(
       aiMode: 'space',
       holdTime: 0,
       beatenLeft: 0,
+      showLeft: 0,
       decisionCooldown: 0.25 + rng() * 0.2,
       aiTarget: null,
       openness: 0.5,
@@ -212,6 +222,7 @@ export function createInitialWorld(
     scoreResult: null,
     turnover: null,
     shotClock: SHOT_CLOCK,
+    orders: {},
     rng,
   };
 }
@@ -276,9 +287,15 @@ export function stepWorld(
   defenseScheme: DefenseScheme,
   screenDefense: ScreenDefense,
   simMode: SimMode,
-  dt: number
+  dt: number,
+  orders: DefenseOrders = {},
+  /** Match rules: scripted passes can be stolen and the shot clock never stops */
+  match = false
 ): void {
   if (world.phase === 'finished') return;
+  // Denying and leaving a player only make sense when each defender has their own
+  if (defenseScheme !== 'man_to_man') orders = { doubleId: orders.doubleId };
+  world.orders = orders;
 
   if (world.phase === 'setup') {
     world.phase = steps.length > 0 ? 'scripted' : 'read_react';
@@ -329,6 +346,11 @@ export function stepWorld(
           receiver.hasBall = true;
           receiver.holdTime = 0;
           receiver.lastPasserId = world.ball.fromPlayerId;
+          if (receiver.id === orders.denyId) {
+            // Beat the denial: the defender is on the wrong side
+            const denier = defense.find((d) => d.defendTargetId === receiver.id);
+            if (denier) denier.beatenLeft = Math.max(denier.beatenLeft, 0.45);
+          }
           world.ball.holderId = receiver.id;
           world.ball.inFlight = false;
           world.ball.flightType = 'none';
@@ -368,7 +390,7 @@ export function stepWorld(
   }
 
   if (
-    world.phase === 'read_react' &&
+    (match || world.phase === 'read_react') &&
     world.shotClock <= 0 &&
     world.ball.flightType !== 'shot'
   ) {
@@ -435,7 +457,26 @@ export function stepWorld(
             ? 'To Screen'
             : 'Cut / Run';
 
-          if (rem <= 0.08) {
+          // A defender in the way holds the runner up. They slip past a bend in the route,
+          // but if they cannot get to the end the route stops here: a win for the defense.
+          if (rem < p.routeLeft - 0.03) {
+            p.routeLeft = rem;
+            p.stuckFor = 0;
+          } else {
+            p.stuckFor += dt;
+          }
+          const lastPoint = p.routeIndex >= action.route.length - 1;
+          const blocked = lastPoint && p.stuckFor > ROUTE_BLOCKED_AFTER;
+          if (blocked) {
+            p.stepRouteDone = true;
+            p.actionLabel = 'Blocked';
+            const blocker = nearestPlayer(p.pos, defense);
+            if (blocker.player && blocker.d < 1) {
+              pushEvent(world, { key: 'route_blocked', who: blocker.player.position, to: p.position });
+            }
+          } else if (rem <= 0.08 || (!lastPoint && p.stuckFor > 0.25)) {
+            p.routeLeft = Infinity;
+            p.stuckFor = 0;
             p.routeIndex++;
             if (p.routeIndex >= action.route.length) {
               p.stepRouteDone = true;
@@ -491,7 +532,8 @@ export function stepWorld(
               if (readyToPass) {
                 p.stepPassSent = true;
                 p.actionLabel = 'Pass';
-                initiatePass(world, p, receiver);
+                if (match) throwContestedPass(world, p, receiver, defense, traitsOf);
+                else initiatePass(world, p, receiver);
               }
             }
           }
@@ -538,6 +580,8 @@ export function stepWorld(
           world.stepElapsed = 0;
           for (const o of offense) {
             o.routeIndex = 1;
+            o.routeLeft = Infinity;
+            o.stuckFor = 0;
             o.stepRouteDone = false;
             o.stepPassSent = false;
             o.screenHoldLeft = 0;
@@ -547,7 +591,7 @@ export function stepWorld(
         } else {
           if (simMode === 'script_then_react') {
             world.phase = 'read_react';
-            world.shotClock = Math.max(world.shotClock, MIN_READ_REACT_CLOCK);
+            if (!match) world.shotClock = Math.max(world.shotClock, MIN_READ_REACT_CLOCK);
             for (const o of offense) {
               o.inReadReact = true;
               o.isScreening = false;
@@ -583,7 +627,7 @@ export function stepWorld(
     let best = 3.4;
     zoneTargets.forEach((anchor, idx) => {
       if (defenseScheme === 'box_and_1' && idx === 0) return;
-      const eager = freestyle ? traitsOf(defense[idx].id).help - 0.5 : 0;
+      const eager = traitsOf(defense[idx].id).help - 0.5;
       const d = dist(anchor, ballHolder.pos) - eager;
       if (d < best) {
         best = d;
@@ -601,16 +645,44 @@ export function stepWorld(
     let best = 4.5;
     for (const d of defense) {
       if (d.defendTargetId === ballHolder.id) continue;
-      if (ballDist > 4.2 + (freestyle ? (traitsOf(d.id).help - 0.5) * 2.6 : 0)) continue;
+      if (ballDist > 4.2 + (traitsOf(d.id).help - 0.5) * 2.6) continue;
       const mark = d.defendTargetId ? cfgMap.get(d.defendTargetId) : undefined;
-      const reluctance = freestyle
-        ? (0.5 - traitsOf(d.id).help) * 4 + (mark ? shootingGravity(resolveTraits(mark).three) : 0)
-        : 0;
+      const reluctance =
+        (0.5 - traitsOf(d.id).help) * 4 +
+        (mark ? shootingGravity(resolveTraits(mark).three) : 0) -
+        (d.defendTargetId === orders.leaveId ? 3 : 0);
       const gap = dist(d.pos, helpSpot) + reluctance;
       if (gap < best) {
         best = gap;
         helperId = d.id;
       }
+    }
+  }
+
+  // The second defender on a double team: the nearest one who is not already on the ball
+  let trapperId: string | null = null;
+  if (ballHolder && ballHolder.id === orders.doubleId) {
+    let best = 99;
+    defense.forEach((d, idx) => {
+      if (d.defendTargetId === ballHolder.id || idx === zoneCloser) return;
+      const gap = dist(d.pos, ballHolder.pos);
+      if (gap < best) {
+        best = gap;
+        trapperId = d.id;
+      }
+    });
+  }
+
+  // Who each off-ball screen is freeing, so the screener's defender can react
+  const isBlocked = (d: PlayerRuntime, screener: PlayerRuntime, mark: PlayerRuntime) =>
+    screener.id !== mark.id && pointToSegmentDist(screener.pos, d.pos, mark.pos) < 1.15;
+  const freedBy = new Map<string, PlayerRuntime>();
+  if (defenseScheme === 'man_to_man') {
+    for (const d of defense) {
+      const mark = d.defendTargetId ? playerMap.get(d.defendTargetId) : undefined;
+      if (!mark || mark.hasBall) continue;
+      const screener = activeScreeners.find((o) => isBlocked(d, o, mark));
+      if (screener) freedBy.set(screener.id, mark);
     }
   }
 
@@ -621,13 +693,26 @@ export function stepWorld(
     let speed = cfg.speed;
     if (freestyle) {
       speed *= 0.88 + 0.14 * skill;
-      if (d.beatenLeft > 0) speed *= 0.4;
     }
+    if (d.beatenLeft > 0) speed *= 0.4;
     // Scripted steps keep simple tracking; freestyle adds momentum and reaction
     const move = (target: Vec2, maxSpeed: number) =>
       freestyle
         ? steerToward(d, target, maxSpeed, 7 + 5 * skill, dt, court)
         : moveToward(d, target, maxSpeed, dt, court);
+
+    if (ballHolder && d.id === trapperId) {
+      // Trap from the side away from the hoop's defender
+      const toHoop = normalize(sub(hoop, ballHolder.pos));
+      const side = { x: -toHoop.y, y: toHoop.x };
+      const near = dot(sub(d.pos, ballHolder.pos), side) >= 0 ? 1 : -1;
+      const spot = add(ballHolder.pos, add(scale(side, near * 0.9), scale(toHoop, 0.3)));
+      move(clampToCourt(spot, court), speed);
+      d.actionLabel = 'Double';
+      const toBall = sub(ballHolder.pos, d.pos);
+      d.facing = Math.atan2(toBall.y, toBall.x);
+      return;
+    }
 
     const isZoneDefender =
       defenseScheme === 'zone_2_3' ||
@@ -636,16 +721,14 @@ export function stepWorld(
 
     if (isZoneDefender) {
       let target = zoneTargets[idx];
-      if (freestyle) {
-        // Zones stretch toward a great shooter in their area instead of leaving them alone
-        for (const o of offense) {
-          const pull = 0.55 * shootingGravity(traitsOf(o.id).three);
-          if (pull > 0 && dist(o.pos, target) < 4.5) target = lerpVec(target, o.pos, pull);
-        }
+      // Zones stretch toward a great shooter in their area instead of leaving them alone
+      for (const o of offense) {
+        const pull = 0.55 * shootingGravity(traitsOf(o.id).three);
+        if (pull > 0 && dist(o.pos, target) < 4.5) target = lerpVec(target, o.pos, pull);
       }
       if (ballHolder && idx === zoneCloser) {
         const toHoop = normalize(sub(hoop, ballHolder.pos));
-        target = clampToCourt(add(ballHolder.pos, scale(toHoop, freestyle ? 1.5 - 0.9 * pressure : 1.05)), court);
+        target = clampToCourt(add(ballHolder.pos, scale(toHoop, 1.5 - 0.9 * pressure)), court);
         d.actionLabel = 'Close Out';
       } else {
         d.actionLabel = 'Zone';
@@ -663,17 +746,24 @@ export function stepWorld(
     const toHoop = normalize(sub(hoop, matchup.pos));
 
     let targetPos: Vec2;
-    const screenerBlocking = activeScreeners.find(
-      (s) => s.id !== matchup!.id && pointToSegmentDist(s.pos, d.pos, matchup!.pos) < 1.15
-    );
+    const screenerBlocking = activeScreeners.find((s) => isBlocked(d, s, matchup!));
+    const manToMan = defenseScheme === 'man_to_man';
+    const freed = freedBy.get(matchup.id);
+    if (freed && screenDefense === 'hedge') {
+      d.showId = freed.id;
+      d.showLeft = 0.6;
+    }
+    d.showLeft = Math.max(0, d.showLeft - dt);
+    const showing = d.showLeft > 0 && d.showId ? playerMap.get(d.showId) : undefined;
 
-    // Caught on the screen. Switching avoids that on the ball; off the ball nobody switches.
-    if (screenerBlocking && !isGuardingBall) speed *= SCREEN_SLOWDOWN.offBall;
-    else if (screenerBlocking && screenDefense !== 'switch') speed *= SCREEN_SLOWDOWN.onBall;
+    // Caught on the screen, unless the coverage avoids it
+    if (screenerBlocking && screenDefense !== 'switch') {
+      speed *= isGuardingBall ? SCREEN_SLOWDOWN.onBall : SCREEN_SLOWDOWN.offBall[screenDefense];
+    }
 
-    if (screenerBlocking && isGuardingBall) {
+    if (screenerBlocking && (isGuardingBall || (manToMan && screenDefense === 'switch'))) {
       const screenerDef =
-        defenseScheme === 'man_to_man'
+        manToMan
           ? defense.find((other) => other.defendTargetId === screenerBlocking.id)
           : undefined;
       // Switch once per screen. Without this the pair would swap back and forth every frame.
@@ -714,6 +804,21 @@ export function stepWorld(
         d.actionLabel = 'Show';
         targetPos = add(matchup.pos, scale(toHoop, 1.4));
       }
+    } else if (showing) {
+      // Step out into the freed player's path until their own defender recovers
+      d.actionLabel = 'Show';
+      targetPos = add(showing.pos, scale(normalize(sub(hoop, showing.pos)), 1.1));
+    } else if (matchup.id === orders.leaveId) {
+      d.actionLabel = 'Sag';
+      targetPos = lerpVec(matchup.pos, hoop, isGuardingBall ? 0.4 : 0.6);
+      if (ballHolder && d.id === helperId) {
+        targetPos = lerpVec(ballHolder.pos, hoop, 0.45);
+        d.actionLabel = 'Help';
+      }
+    } else if (matchup.id === orders.denyId && !isGuardingBall && world.ball.flightType !== 'shot') {
+      d.actionLabel = d.beatenLeft > 0 ? 'Lunge' : 'Deny';
+      const toBall = normalize(sub(world.ball.pos, matchup.pos));
+      targetPos = add(matchup.pos, add(scale(toBall, 1.1), scale(toHoop, 0.3)));
     } else if (isGuardingBall) {
       d.actionLabel = d.beatenLeft > 0 ? 'Beaten' : 'On-Ball';
       // Crowd good shooters and give poor ones room outside, each defender in their own style
@@ -722,22 +827,24 @@ export function stepWorld(
         dist(matchup.pos, hoop) > 5
           ? Math.max(0, Math.min(0.8, (0.82 - three) * 2.5)) - 0.2 * shootingGravity(three)
           : 0;
-      const gap = freestyle ? Math.max(0.8, 1.05 + sag + (0.5 - pressure) * 0.9) : 1.05;
+      const gap = Math.max(0.8, 1.05 + sag + (0.5 - pressure) * 0.9);
       targetPos = add(matchup.pos, scale(toHoop, gap));
     } else {
       // Off the ball: helpers sink toward the rim, gamblers shade into the passing lane, and
       // a great shooter keeps their defender close, which opens the floor for everyone else
       const gravity = shootingGravity(traitsOf(matchup.id).three);
-      const sink = freestyle ? 2 + (help - 0.5) * 1.2 - (pressure - 0.5) * 1.2 - 1.1 * gravity : 1.75;
-      const shade = freestyle ? 0.55 + (gamble - 0.5) * 0.7 : 0.55;
-      const rimPull = scale(toHoop, Math.max(0.7, sink));
+      const sink = 2 + (help - 0.5) * 1.2 - (pressure - 0.5) * 1.2 - 1.1 * gravity;
+      const shade = 0.55 + (gamble - 0.5) * 0.7;
+      // Going under a screen is quick but leaves room for the jumper
+      const under = screenerBlocking && screenDefense === 'go_under' ? 1.2 : 0;
+      const rimPull = scale(toHoop, Math.max(0.7, sink) + under);
       const ballPull = scale(normalize(sub(world.ball.pos, matchup.pos)), shade);
       targetPos = add(matchup.pos, add(rimPull, ballPull));
       d.actionLabel = d.beatenLeft > 0 ? 'Lunge' : '';
 
       if (ballHolder && d.id === helperId) {
         const helpSpot = lerpVec(ballHolder.pos, hoop, 0.45);
-        targetPos = lerpVec(targetPos, helpSpot, freestyle ? 0.5 + 0.3 * help : 0.65);
+        targetPos = lerpVec(targetPos, helpSpot, 0.5 + 0.3 * help);
         d.actionLabel = 'Help';
       }
     }
@@ -755,9 +862,17 @@ export function stepWorld(
       const b = world.players[j];
       const d = dist(a.pos, b.pos);
       if (d > 1e-4 && d < MIN_PLAYER_SEP) {
-        const push = scale(normalize(sub(a.pos, b.pos)), (MIN_PLAYER_SEP - d) * 0.5);
-        a.pos = clampToCourt(add(a.pos, push), court);
-        b.pos = clampToCourt(sub(b.pos, push), court);
+        const push = scale(normalize(sub(a.pos, b.pos)), MIN_PLAYER_SEP - d);
+        // Opponents settle it by weight and strength; teammates just make room
+        let shareA = 0.5;
+        if (a.team !== b.team) {
+          const [attacker, defender] = a.team === 'offense' ? [a, b] : [b, a];
+          const isSet = Math.hypot(defender.vel.x, defender.vel.y) < 1.5;
+          const share = contactShare(cfgMap.get(attacker.id)!, cfgMap.get(defender.id)!, isSet);
+          shareA = attacker === a ? share : 1 - share;
+        }
+        a.pos = clampToCourt(add(a.pos, scale(push, shareA)), court);
+        b.pos = clampToCourt(sub(b.pos, scale(push, 1 - shareA)), court);
       }
     }
   }

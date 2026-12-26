@@ -1,6 +1,6 @@
 import { clampToCourt, getHoopPos, isThreePointer } from '../data/courtSpecs';
 import { CourtSpec, PlayerConfig, PlayerRuntime, SimWorld, Vec2 } from '../types/basketball';
-import { endWithTurnover, initiatePass, initiateShot, pushEvent, steerToward } from './actions';
+import { endWithTurnover, throwContestedPass, initiateShot, pushEvent, steerToward } from './actions';
 import { add, dist, normalize, pointToSegmentDist, scale, sub } from './math';
 import {
   evaluatePassRisk,
@@ -160,6 +160,7 @@ function decideWithBall(ctx: Ctx, p: PlayerRuntime): void {
     v += (mateTraits.shotPriority - 0.55) * 0.45;
     v -= risk * 1.8; // giving the ball away hurts more than a miss
     if (mate.id === p.lastPasserId) v -= 0.12;
+    if (mate.id === world.orders.denyId) v -= 0.35; // the denial is plain to see
     if (v > passValue) {
       passValue = v;
       bestMate = mate;
@@ -194,19 +195,7 @@ function decideWithBall(ctx: Ctx, p: PlayerRuntime): void {
   // Swing the ball rather than hold it when nothing is developing.
   const patience = p.holdTime > 1.6 ? 0.15 : -0.08;
   if (bestMate && passValue > Math.max(inRange ? shotValue + eagerness : 0, driveValue) - patience) {
-    const { risk, defenderId } = evaluatePassRisk(
-      p.pos,
-      bestMate.pos,
-      skills.passing,
-      defense,
-      traitsOf
-    );
-    const picked = defenderId && world.rng() < risk ? defenderId : undefined;
-    if (defenderId && !picked && world.rng() < traitsOf(defenderId).gamble - 0.4) {
-      // Jumped the lane and missed: out of the play for a moment
-      defense.find((d) => d.id === defenderId)!.beatenLeft = 0.7;
-    }
-    initiatePass(world, p, bestMate, picked);
+    throwContestedPass(world, p, bestMate, defense, traitsOf);
     p.actionLabel = atRim ? 'Kick Out' : 'Pass';
     return;
   }

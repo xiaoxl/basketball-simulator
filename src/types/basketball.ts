@@ -92,6 +92,8 @@ export interface PlayerTraits {
   passing: number;
   /** Beating a defender and protecting the ball */
   handling: number;
+  /** Holding ground and pushing through contact, together with body weight */
+  strength: number;
   /** Staying in front and contesting shots */
   defense: number;
   /** Place in the pecking order: how much teammates look to get this player the ball */
@@ -121,6 +123,8 @@ export interface PlayerConfig {
   defendTargetId?: string;
   /** Player movement speed in m/s */
   speed: number;
+  /** Body weight in kg; defaults to a typical one for the position */
+  weight?: number;
   /** General jump-shot skill 0..1: the default for the `three` and `mid` traits */
   shooting: number;
   /** Player type, which sets the traits it is known for */
@@ -142,6 +146,9 @@ export interface PlayerRuntime {
   defendTargetId?: string;
   /** Current waypoint index inside active step's route */
   routeIndex: number;
+  /** Closest they have come to the next route point, and time since that improved */
+  routeLeft: number;
+  stuckFor: number;
   /** Whether player finished their route in the current step */
   stepRouteDone: boolean;
   /** Whether player already sent their scripted pass in the current step */
@@ -164,6 +171,9 @@ export interface PlayerRuntime {
   lastPasserId?: string;
   /** Read & React: seconds a defender stays off balance after being beaten */
   beatenLeft: number;
+  /** Defender hedging an off-ball screen: who they step out on, and for how much longer */
+  showId?: string;
+  showLeft: number;
   decisionCooldown: number;
   aiTarget: Vec2 | null;
   openness: number;
@@ -201,6 +211,7 @@ export interface SimEvent {
     | 'pass'
     | 'pass_skipped'
     | 'shot_skipped'
+    | 'route_blocked'
     | 'screen'
     | 'switch'
     | 'shot'
@@ -217,6 +228,16 @@ export interface SimEvent {
   type: 'info' | 'pass' | 'screen' | 'shot_make' | 'shot_miss' | 'turnover' | 'mode';
 }
 
+/** Special instructions for the defense, each naming one offensive player */
+export interface DefenseOrders {
+  /** A second defender attacks this player whenever they have the ball */
+  doubleId?: string;
+  /** Their defender stands in the passing lane, giving up the cut behind (man-to-man) */
+  denyId?: string;
+  /** Their defender drops off to guard the paint (man-to-man) */
+  leaveId?: string;
+}
+
 export interface SimWorld {
   time: number;
   phase: 'setup' | 'scripted' | 'read_react' | 'finished';
@@ -229,6 +250,7 @@ export interface SimWorld {
   turnover: null | { kind: 'steal' | 'shot_clock'; by?: PositionLabel };
   /** Seconds left to shoot */
   shotClock: number;
+  orders: DefenseOrders;
   /** Random source; pass a seeded one for repeatable runs */
   rng: () => number;
 }

@@ -2,16 +2,17 @@ import React, { useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { archetypePatch, ARCHETYPES } from '../../data/archetypes';
 import { findShotStep, getStepStartSnapshot, resolvePassChain } from '../../engine/simulation';
-import { resolveTraits } from '../../engine/traits';
+import { POSITION_WEIGHT, resolveTraits } from '../../engine/traits';
 import { getStepDisplay, TRANSLATIONS } from '../../i18n/translations';
+import { useDuelStore } from '../../store/useDuelStore';
 import { useSimStore } from '../../store/useSimStore';
 import { ArchetypeId, OffenseTask, PlayerConfig, PlayerTraits, TeamSide } from '../../types/basketball';
 import { Hint, Segmented, SelectRow, SliderRow } from '../ui';
 
 type PlayerSection = 'traits' | 'habits' | 'action';
 const SKILLS: Record<TeamSide, (keyof PlayerTraits)[]> = {
-  offense: ['three', 'mid', 'finishing', 'passing', 'handling'],
-  defense: ['defense'],
+  offense: ['three', 'mid', 'finishing', 'passing', 'handling', 'strength'],
+  defense: ['defense', 'strength'],
 };
 const HABITS: Record<TeamSide, (keyof PlayerTraits)[]> = {
   offense: ['shotPriority', 'shotTendency', 'driveTendency'],
@@ -20,7 +21,10 @@ const HABITS: Record<TeamSide, (keyof PlayerTraits)[]> = {
 const ARCHETYPE_IDS = Object.keys(ARCHETYPES) as ArchetypeId[];
 
 export const PlayerPanel: React.FC = () => {
-  const { language, players, selectedPlayerId, selectPlayer } = useSimStore(
+  // In a match each side only sees and edits their own players
+  const duelPhase = useDuelStore((s) => s.phase);
+  const side = duelPhase === null ? null : duelPhase === 'defense' ? 'defense' : 'offense';
+  const { language, players: everyone, selectedPlayerId, selectPlayer } = useSimStore(
     useShallow((s) => ({
       language: s.language,
       players: s.players,
@@ -28,15 +32,22 @@ export const PlayerPanel: React.FC = () => {
       selectPlayer: s.selectPlayer,
     }))
   );
+  const players = everyone.filter((p) => !side || p.team === side);
   const [section, setSection] = useState<PlayerSection>('traits');
   const t = TRANSLATIONS[language];
   const selected = players.find((p) => p.id === selectedPlayerId);
   const onOffense = selected?.team === 'offense';
-  const shown = section === 'action' && !onOffense ? 'traits' : section;
+  const allowed: PlayerSection[] = [
+    'traits',
+    ...(side ? [] : (['habits'] as const)),
+    ...(onOffense ? (['action'] as const) : []),
+  ];
+  const shown = allowed.includes(section) ? section : 'traits';
+  const labels = { traits: t.sectionTraits, habits: t.sectionHabits, action: t.sectionAction };
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-10 gap-1 desk:grid-cols-5">
+      <div className={`grid gap-1 desk:grid-cols-5 ${side ? 'grid-cols-5' : 'grid-cols-10'}`}>
         {players.map((p) => {
           const active = p.id === selected?.id;
           const off = p.team === 'offense';
@@ -63,13 +74,9 @@ export const PlayerPanel: React.FC = () => {
       </div>
 
       {!selected && <Hint>{t.noPlayer}</Hint>}
-      {selected && (
+      {selected && allowed.length > 1 && (
         <Segmented<PlayerSection>
-          options={[
-            { id: 'traits', label: t.sectionTraits },
-            { id: 'habits', label: t.sectionHabits },
-            ...(onOffense ? [{ id: 'action' as const, label: t.sectionAction }] : []),
-          ]}
+          options={allowed.map((id) => ({ id, label: labels[id] }))}
           value={shown}
           onChange={setSection}
         />
@@ -95,6 +102,8 @@ const TraitSection: React.FC<{ player: PlayerConfig; habits: boolean }> = ({ pla
   );
   const t = TRANSLATIONS[language];
   const { team, archetype } = player;
+  const inDuel = useDuelStore((s) => s.phase !== null);
+  const setDuelType = useDuelStore((s) => s.setType);
   const traits = resolveTraits(player);
   const slider = (key: keyof PlayerTraits, min: number, max: number) => (
     <SliderRow
@@ -133,14 +142,42 @@ const TraitSection: React.FC<{ player: PlayerConfig; habits: boolean }> = ({ pla
     );
   }
 
+  // Matches lock skills and bodies so both sides are equal
+  const sliders = (
+    <>
+      <SliderRow
+        label={t.speed}
+        display={player.speed.toFixed(1)}
+        min={3.8}
+        max={6.8}
+        step={0.1}
+        value={player.speed}
+        onChange={(v) => updatePlayer(player.id, { speed: v })}
+      />
+      <SliderRow
+        label={t.weight}
+        display={`${player.weight ?? POSITION_WEIGHT[player.position]}kg`}
+        min={65}
+        max={150}
+        step={1}
+        value={player.weight ?? POSITION_WEIGHT[player.position]}
+        onChange={(v) => updatePlayer(player.id, { weight: v })}
+      />
+      {SKILLS[team].map((key) => slider(key, 0.3, 0.99))}
+      {reset}
+    </>
+  );
+
   return (
     <div className="space-y-1">
       <SelectRow
         label={t.archetype}
         value={archetype ?? ''}
-        onChange={(id) =>
-          updatePlayer(player.id, archetypePatch(player, (id || undefined) as ArchetypeId | undefined))
-        }
+        onChange={(id) => {
+          const type = (id || undefined) as ArchetypeId | undefined;
+          if (inDuel) setDuelType(player.id, type);
+          else updatePlayer(player.id, archetypePatch(player, type));
+        }}
         options={[
           { id: '', label: t.archetypeNone },
           ...ARCHETYPE_IDS.filter((id) => ARCHETYPES[id].team === team).map((id) => ({
@@ -160,17 +197,15 @@ const TraitSection: React.FC<{ player: PlayerConfig; habits: boolean }> = ({ pla
             .map((p) => ({ id: p.id, label: `${p.position} #${p.number}` }))}
         />
       )}
-      <SliderRow
-        label={t.speed}
-        display={player.speed.toFixed(1)}
-        min={3.8}
-        max={6.8}
-        step={0.1}
-        value={player.speed}
-        onChange={(v) => updatePlayer(player.id, { speed: v })}
-      />
-      {SKILLS[team].map((key) => slider(key, 0.3, 0.99))}
-      {reset}
+      {inDuel && team === 'offense' && (
+        <SelectRow
+          label={t.role}
+          value={player.offenseTask}
+          onChange={(id) => setPlayerTask(player.id, id as OffenseTask)}
+          options={Object.entries(t.offenseTasks).map(([id, task]) => ({ id, label: task.label }))}
+        />
+      )}
+      {!inDuel && sliders}
     </div>
   );
 };

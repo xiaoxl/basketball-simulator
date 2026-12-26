@@ -17,7 +17,7 @@ export const ARCHETYPES: Record<ArchetypeId, { team: TeamSide; traits: Partial<P
   },
   slasher: {
     team: 'offense',
-    traits: { three: 0.6, mid: 0.7, finishing: 0.94, handling: 0.88, shotPriority: 0.65, shotTendency: 0.55, driveTendency: 0.95 },
+    traits: { strength: 0.75, three: 0.6, mid: 0.7, finishing: 0.94, handling: 0.88, shotPriority: 0.65, shotTendency: 0.55, driveTendency: 0.95 },
   },
   playmaker: {
     team: 'offense',
@@ -29,11 +29,11 @@ export const ARCHETYPES: Record<ArchetypeId, { team: TeamSide; traits: Partial<P
   },
   finisher: {
     team: 'offense',
-    traits: { three: 0.45, mid: 0.6, finishing: 0.97, shotPriority: 0.7, shotTendency: 0.7, driveTendency: 0.7 },
+    traits: { strength: 0.95, three: 0.45, mid: 0.6, finishing: 0.97, shotPriority: 0.7, shotTendency: 0.7, driveTendency: 0.7 },
   },
   lockdown: {
     team: 'defense',
-    traits: { defense: 0.96, pressure: 0.75, help: 0.25, gamble: 0.4 },
+    traits: { strength: 0.8, defense: 0.96, pressure: 0.75, help: 0.25, gamble: 0.4 },
   },
   ball_hawk: {
     team: 'defense',
@@ -41,7 +41,7 @@ export const ARCHETYPES: Record<ArchetypeId, { team: TeamSide; traits: Partial<P
   },
   rim_protector: {
     team: 'defense',
-    traits: { defense: 0.88, pressure: 0.15, help: 1, gamble: 0.1 },
+    traits: { strength: 0.95, defense: 0.88, pressure: 0.15, help: 1, gamble: 0.1 },
   },
 };
 

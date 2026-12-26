@@ -45,6 +45,8 @@ export interface RenderOptions {
   showGrid: boolean;
   unit: UnitSystem;
   isSimRunning: boolean;
+  /** Name every attacker's type, even on small courts */
+  labelOffense?: boolean;
   language: Language;
   visibleLength?: number;
 }
@@ -707,7 +709,8 @@ function drawPlayers(
       : actionText(p.actionLabel, language);
     // Defenders stand between their player and the hoop, so their type goes above them
     const typeAbove = !!type && p.team === 'defense';
-    if (label && (!compact || isSelected || p.hasBall || p.isScreening)) {
+    const mustLabel = options.labelOffense && type && p.team === 'offense';
+    if (label && (!compact || mustLabel || isSelected || p.hasBall || p.isScreening)) {
       ctx.save();
       ctx.font = '600 10px system-ui, sans-serif';
       const w = ctx.measureText(label).width + 10;

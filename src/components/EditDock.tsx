@@ -3,11 +3,13 @@ import { ArrowUpRight, Move, Plus, Route, ShieldAlert, Target, Trash2, X } from 
 import { useShallow } from 'zustand/react/shallow';
 import { findShotStep } from '../engine/simulation';
 import { getStepDisplay, TRANSLATIONS } from '../i18n/translations';
+import { useDuelStore } from '../store/useDuelStore';
 import { useSimStore } from '../store/useSimStore';
 import { InteractionTool } from '../types/basketball';
 
 /** Drawing tools and the step timeline. On phones the settings panel takes its place. */
 export const EditDock: React.FC = () => {
+  const inDuel = useDuelStore((st) => st.phase !== null);
   const s = useSimStore(
     useShallow((st) => ({
       language: st.language,
@@ -140,7 +142,7 @@ export const EditDock: React.FC = () => {
           <button
             onClick={() => s.setSimMode(freestyle ? 'teaching_script' : 'script_then_react')}
             title={t.afterTip}
-            className={`hidden h-9 shrink-0 rounded-lg border px-3 text-[13px] font-medium whitespace-nowrap desk:block ${
+            className={`hidden h-9 shrink-0 rounded-lg border px-3 text-[13px] font-medium whitespace-nowrap ${inDuel ? '' : 'desk:block'} ${
               s.phase === 'read_react'
                 ? 'border-emerald-500 bg-emerald-500/20 text-emerald-200'
                 : freestyle

@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronDown, ListOrdered, Settings, Shield, User } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { TRANSLATIONS } from '../../i18n/translations';
+import { useDuelStore } from '../../store/useDuelStore';
 import { PanelTab, useSimStore } from '../../store/useSimStore';
 import { DefensePanel } from './DefensePanel';
 import { PlayerPanel } from './PlayerPanel';
@@ -27,14 +28,20 @@ export const Panel: React.FC = () => {
       closePanel: s.closePanel,
     }))
   );
+  const duelPhase = useDuelStore((s) => s.phase);
   const t = TRANSLATIONS[language];
   const Body = BODIES[tab];
-  const tabs: { id: PanelTab; label: string; icon: typeof User }[] = [
+  const allTabs: { id: PanelTab; label: string; icon: typeof User }[] = [
     { id: 'player', label: t.tabPlayer, icon: User },
     { id: 'defense', label: t.tabDefense, icon: Shield },
     { id: 'steps', label: t.tabSteps, icon: ListOrdered },
     { id: 'settings', label: t.tabSettings, icon: Settings },
   ];
+  // A match only offers what the side holding the phone may change (and see)
+  const tabs =
+    duelPhase === null
+      ? allTabs
+      : allTabs.filter(({ id }) => id === 'player' || id === (duelPhase === 'defense' ? 'defense' : ''));
 
   return (
     <>

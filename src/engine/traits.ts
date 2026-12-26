@@ -19,11 +19,11 @@ const NEUTRAL_DEFENSE = { pressure: 0.5, help: 0.5, gamble: 0.5 };
 
 /** Typical traits by position. Shooting defaults come from the player's `shooting`. */
 export const POSITION_TRAITS: Record<PositionLabel, PositionTraits> = {
-  PG: { finishing: 0.68, passing: 0.85, handling: 0.88, defense: 0.68, shotPriority: 0.6, shotTendency: 0.5, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
-  SG: { finishing: 0.7, passing: 0.7, handling: 0.76, defense: 0.68, shotPriority: 0.65, shotTendency: 0.6, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
-  SF: { finishing: 0.74, passing: 0.66, handling: 0.7, defense: 0.72, shotPriority: 0.6, shotTendency: 0.55, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
-  PF: { finishing: 0.78, passing: 0.6, handling: 0.55, defense: 0.72, shotPriority: 0.5, shotTendency: 0.5, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
-  C: { finishing: 0.84, passing: 0.55, handling: 0.42, defense: 0.78, shotPriority: 0.5, shotTendency: 0.5, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
+  PG: { strength: 0.5, finishing: 0.68, passing: 0.85, handling: 0.88, defense: 0.68, shotPriority: 0.6, shotTendency: 0.5, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
+  SG: { strength: 0.55, finishing: 0.7, passing: 0.7, handling: 0.76, defense: 0.68, shotPriority: 0.65, shotTendency: 0.6, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
+  SF: { strength: 0.65, finishing: 0.74, passing: 0.66, handling: 0.7, defense: 0.72, shotPriority: 0.6, shotTendency: 0.55, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
+  PF: { strength: 0.75, finishing: 0.78, passing: 0.6, handling: 0.55, defense: 0.72, shotPriority: 0.5, shotTendency: 0.5, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
+  C: { strength: 0.85, finishing: 0.84, passing: 0.55, handling: 0.42, defense: 0.78, shotPriority: 0.5, shotTendency: 0.5, driveTendency: 0.5, ...NEUTRAL_DEFENSE },
 };
 
 /** Position defaults, then the player's type, then their own tweaks. */
@@ -47,6 +47,22 @@ function combineTraits(cfg: PlayerConfig): PlayerTraits {
     ...(cfg.archetype && ARCHETYPES[cfg.archetype]?.traits),
     ...cfg.traits,
   };
+}
+
+export const POSITION_WEIGHT: Record<PositionLabel, number> = { PG: 84, SG: 91, SF: 100, PF: 108, C: 116 };
+
+/** How hard a player is to move: body weight scaled by strength. */
+export function bodyPower(cfg: PlayerConfig): number {
+  return (cfg.weight ?? POSITION_WEIGHT[cfg.position]) * (0.7 + 0.6 * resolveTraits(cfg).strength);
+}
+
+/**
+ * When an attacker and a defender collide, the share of the push the attacker takes: 0 means
+ * they run the defender over, 1 means they are stopped cold. A defender who is set holds better.
+ */
+export function contactShare(attacker: PlayerConfig, defender: PlayerConfig, isSet: boolean): number {
+  const edge = (bodyPower(defender) * (isSet ? 1.2 : 1)) / bodyPower(attacker) - 1;
+  return Math.max(0, Math.min(1, 0.5 + edge * 2.5));
 }
 
 /** How far a shooter's reputation pulls the defense out: 0 for most players, about 1 for the best. */
@@ -96,7 +112,11 @@ export function evaluateShot(
   const d = dist(shooter.pos, getHoopPos(court));
   const points: 2 | 3 = isThreePointer(shooter.pos, court) ? 3 : 2;
   const { player: closest } = nearestPlayer(shooter.pos, defenders);
-  const contest = (1 - shooter.openness) * (0.3 + (closest ? traitsOf(closest.id).defense : 0));
+  const doubled = defenders.filter((o) => dist(o.pos, shooter.pos) < 1.7).length >= 2;
+  const contest =
+    (1 - shooter.openness) *
+    (0.3 + (closest ? traitsOf(closest.id).defense : 0)) *
+    (doubled ? 1.25 : 1);
 
   const { three, mid, finishing } = resolveTraits(cfg);
 

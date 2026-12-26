@@ -1,6 +1,7 @@
 import { COURT_SPECS } from '../data/courtSpecs';
 import { PLAY_PRESETS } from '../data/playPresets';
 import {
+  DefenseOrders,
   DefenseScheme,
   PlayPreset,
   ScreenDefense,
@@ -26,6 +27,8 @@ interface Options {
   coverage?: ScreenDefense;
   mode?: SimMode;
   maxTime?: number;
+  orders?: DefenseOrders;
+  match?: boolean;
   onFrame?: (w: SimWorld) => void;
 }
 
@@ -39,7 +42,8 @@ export function run(play: PlayPreset, o: Options = {}): { world: SimWorld; event
     stepWorld(
       world, play.players, play.steps, court,
       o.scheme ?? play.defenseScheme, o.coverage ?? play.screenDefense,
-      o.mode ?? 'script_then_react', 1 / 60
+      o.mode ?? 'script_then_react', 1 / 60,
+      o.orders, o.match
     );
     world.events.forEach((e) => seen.add(e));
     o.onFrame?.(world);

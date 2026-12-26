@@ -38,6 +38,10 @@ const ACTIONS_ZH: Record<string, string> = {
   Lunge: '扑空',
   'On-Ball': '盯球',
   Help: '协防',
+  Double: '包夹',
+  Deny: '断路',
+  Blocked: '被挡',
+  Sag: '放空',
 };
 
 export function actionText(label: string, lang: Language): string {
@@ -61,6 +65,8 @@ export function eventText(e: SimEvent, lang: Language): string {
       return zh ? `${e.who} 没拿到球，传球跳过` : `${e.who} has no ball, pass skipped`;
     case 'shot_skipped':
       return zh ? `${e.who} 没拿到球，投篮跳过` : `${e.who} has no ball, shot skipped`;
+    case 'route_blocked':
+      return zh ? `防守 ${e.who} 挡住了 ${e.to} 的路线` : `Defensive ${e.who} cuts off ${e.to}`;
     case 'screen':
       if (!e.to) return zh ? `${e.who} 做掩护` : `${e.who} sets a screen`;
       return zh ? `${e.who} 给 ${e.to} 做掩护` : `${e.who} screens for ${e.to}`;

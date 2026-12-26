@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import {
   CourtSpec,
   CourtStandardId,
+  DefenseOrders,
   DefenseScheme,
   InteractionTool,
   OffenseTask,
@@ -27,6 +28,8 @@ import {
   getStepStartSnapshot,
   stepWorld,
 } from '../engine/simulation';
+import { DT } from '../engine/duel';
+import { seededRandom } from '../engine/math';
 import { Language, TRANSLATIONS } from '../i18n/translations';
 
 function clonePlayers(players: PlayerConfig[]): PlayerConfig[] {
@@ -67,6 +70,9 @@ interface SimStore {
   ballHolderId: string;
   defenseScheme: DefenseScheme;
   screenDefense: ScreenDefense;
+  defenseOrders: DefenseOrders;
+  /** Two-player match rules: scripted passes can be stolen and the shot clock runs */
+  match: boolean;
   simMode: SimMode;
 
   tool: InteractionTool;
@@ -122,12 +128,14 @@ interface SimStore {
   // Tactics & Sim Controls
   setDefenseScheme: (s: DefenseScheme) => void;
   setScreenDefense: (s: ScreenDefense) => void;
+  setDefenseOrders: (orders: DefenseOrders) => void;
   setSimMode: (m: SimMode) => void;
 
   play: () => void;
   pause: () => void;
   togglePlay: () => void;
-  resetSim: (toStepZero?: boolean) => void;
+  /** The same seed always plays out the same way */
+  resetSim: (toStepZero?: boolean, seed?: number) => void;
   stepSim: (dt: number) => void;
   setPlaybackSpeed: (speed: number) => void;
 
@@ -154,6 +162,9 @@ function getInitialLanguage(): Language {
   return 'en';
 }
 
+/** Time not yet simulated, shorter than one step */
+let pendingTime = 0;
+
 export const useSimStore = create<SimStore>((set, get) => ({
   language: getInitialLanguage(),
   court: defaultCourt,
@@ -168,6 +179,8 @@ export const useSimStore = create<SimStore>((set, get) => ({
   ballHolderId: defaultPreset.ballHolderId,
   defenseScheme: defaultPreset.defenseScheme,
   screenDefense: defaultPreset.screenDefense,
+  defenseOrders: {},
+  match: false,
   simMode: 'script_then_react',
 
   tool: 'select',
@@ -300,6 +313,7 @@ export const useSimStore = create<SimStore>((set, get) => ({
       ballHolderId: preset.ballHolderId,
       defenseScheme: preset.defenseScheme,
       screenDefense: preset.screenDefense,
+      defenseOrders: {},
       isPlaying: false,
       selectedPlayerId: preset.ballHolderId,
       world: createInitialWorld(nextPlayers, nextSteps, preset.ballHolderId, state.court, 0),
@@ -607,6 +621,7 @@ export const useSimStore = create<SimStore>((set, get) => ({
   },
 
   setScreenDefense: (s) => set({ screenDefense: s }),
+  setDefenseOrders: (defenseOrders) => set({ defenseOrders }),
   setSimMode: (m) => set({ simMode: m }),
 
   play: () => {
@@ -637,7 +652,7 @@ export const useSimStore = create<SimStore>((set, get) => ({
     }
   },
 
-  resetSim: (toStepZero = false) => {
+  resetSim: (toStepZero = false, seed) => {
     const state = get();
     const targetIdx = toStepZero ? 0 : state.activeStepIndex;
     set({
@@ -648,7 +663,8 @@ export const useSimStore = create<SimStore>((set, get) => ({
         state.steps,
         state.ballHolderId,
         state.court,
-        targetIdx
+        targetIdx,
+        seed === undefined ? undefined : seededRandom(seed)
       ),
     });
   },
@@ -656,16 +672,23 @@ export const useSimStore = create<SimStore>((set, get) => ({
   stepSim: (dt) => {
     const state = get();
     const world = state.world;
-    stepWorld(
-      world,
-      state.players,
-      state.steps,
-      state.court,
-      state.defenseScheme,
-      state.screenDefense,
-      state.simMode,
-      dt * state.playbackSpeed
-    );
+    // Fixed steps, so a possession does not depend on the screen's frame rate
+    pendingTime = Math.min(pendingTime + dt * state.playbackSpeed, 0.25);
+    while (pendingTime >= DT - 1e-9 && world.phase !== 'finished') {
+      pendingTime -= DT;
+      stepWorld(
+        world,
+        state.players,
+        state.steps,
+        state.court,
+        state.defenseScheme,
+        state.screenDefense,
+        state.simMode,
+        DT,
+        state.defenseOrders,
+        state.match
+      );
+    }
     set({
       world: { ...world },
       activeStepIndex:
@@ -685,6 +708,7 @@ export const useSimStore = create<SimStore>((set, get) => ({
         court: s.court,
         defenseScheme: s.defenseScheme,
         screenDefense: s.screenDefense,
+        defenseOrders: s.defenseOrders,
         ballHolderId: s.ballHolderId,
         players: s.players,
         steps: s.steps,
@@ -714,6 +738,7 @@ export const useSimStore = create<SimStore>((set, get) => ({
         ballHolderId: nextBall,
         defenseScheme: parsed.defenseScheme ?? 'man_to_man',
         screenDefense: parsed.screenDefense ?? 'drop',
+        defenseOrders: parsed.defenseOrders ?? {},
         isPlaying: false,
         world: createInitialWorld(nextPlayers, nextSteps, nextBall, nextCourt, 0),
       });
