@@ -107,7 +107,7 @@ export const CourtCanvas: React.FC = () => {
             showRoutes:
               duelPhase === null || duelPhase === 'offense'
                 ? fresh.showRoutes
-                : duelPhase === 'result',
+                : ['result', 'review', 'reviewing'].includes(duelPhase),
             labelOffense: duelPhase === 'defense',
             showDefenseLinks: fresh.showDefenseLinks,
             showOpenness: fresh.showOpenness,

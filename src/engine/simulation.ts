@@ -20,7 +20,7 @@ import {
   steerToward,
   throwContestedPass,
 } from './actions';
-import { add, dist, dot, lerpVec, normalize, pointToSegmentDist, scale, sub } from './math';
+import { hypot, add, dist, dot, lerpVec, normalize, pointToSegmentDist, scale, sub } from './math';
 import { stepReadReactOffense } from './readReact';
 import { contactShare, evaluateShot, nearestPlayer, resolveTraits, shootingGravity } from './traits';
 
@@ -31,6 +31,8 @@ const SCREEN_SLOWDOWN = {
   onBall: 0.6,
   offBall: { drop: 0.35, fight_over: 0.95, go_under: 0.45, hedge: 0.35 },
 };
+/** Drops the last digits, where browsers disagree about trigonometry. */
+const trim = (n: number) => Math.round(n * 1e6) / 1e6;
 /** A runner who makes no headway for this long (seconds) has been cut off. */
 const ROUTE_BLOCKED_AFTER = 0.7;
 /** Long scripts still leave the offense this much time to improvise. */
@@ -381,8 +383,8 @@ export function stepWorld(
     const holder = playerMap.get(world.ball.holderId);
     if (holder) {
       const offset = {
-        x: Math.cos(holder.facing) * 0.36,
-        y: Math.sin(holder.facing) * 0.36,
+        x: trim(Math.cos(holder.facing) * 0.36),
+        y: trim(Math.sin(holder.facing) * 0.36),
       };
       world.ball.pos = add(holder.pos, offset);
       world.ball.z = 0.55 + Math.abs(Math.sin(world.time * 9)) * 0.45;
@@ -867,7 +869,7 @@ export function stepWorld(
         let shareA = 0.5;
         if (a.team !== b.team) {
           const [attacker, defender] = a.team === 'offense' ? [a, b] : [b, a];
-          const isSet = Math.hypot(defender.vel.x, defender.vel.y) < 1.5;
+          const isSet = hypot(defender.vel.x, defender.vel.y) < 1.5;
           const share = contactShare(cfgMap.get(attacker.id)!, cfgMap.get(defender.id)!, isSet);
           shareA = attacker === a ? share : 1 - share;
         }

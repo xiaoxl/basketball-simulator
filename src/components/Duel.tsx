@@ -1,15 +1,24 @@
 import React, { useState } from 'react';
-import { Play, RotateCcw, Smartphone, Square } from 'lucide-react';
+import { Copy, Link2, Play, RotateCcw, Send, Smartphone, Square } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { DUEL_TEXT } from '../i18n/duelText';
 import { eventText } from '../i18n/gameText';
 import { getStepDisplay, TRANSLATIONS } from '../i18n/translations';
-import { attackerIndex, useDuelStore } from '../store/useDuelStore';
+import { attackerIndex, shownPossession, unfinishedMatch, useDuelStore } from '../store/useDuelStore';
 import { useSimStore } from '../store/useSimStore';
 import { DefenseOrders } from '../types/basketball';
 import { Hint, Section, Segmented } from './ui';
 
 const useText = () => DUEL_TEXT[useSimStore((s) => s.language)];
+/** Both names, with stand-ins for one that is not known yet. */
+export function useSideNames(): [string, string] {
+  const d = useText();
+  const { sides, link } = useDuelStore();
+  const name = (i: 0 | 1) =>
+    sides[i].name || (link ? (link.me === i ? d.me : d.opponent) : d.player(i + 1));
+  return [name(0), name(1)];
+}
+
 const primary =
   'flex h-12 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-5 text-sm font-bold whitespace-nowrap text-slate-950 hover:bg-emerald-400 disabled:opacity-40';
 const secondary =
@@ -18,9 +27,13 @@ const secondary =
 /** Full-screen steps of a match. They are opaque: nothing of the plan shows through. */
 export const DuelScreens: React.FC = () => {
   const phase = useDuelStore((s) => s.phase);
+  const badLink = useDuelStore((s) => s.badLink);
   const body =
+    badLink ? <BadLink /> :
     phase === 'setup' ? <Setup /> :
     phase === 'handoff_offense' || phase === 'handoff_defense' ? <Handoff /> :
+    phase === 'invite' ? <Invite /> :
+    phase === 'share' ? <Share /> :
     phase === 'over' ? <Final /> : null;
   if (!body) return null;
   return (
@@ -32,25 +45,39 @@ export const DuelScreens: React.FC = () => {
 
 const Setup: React.FC = () => {
   const d = useText();
-  const { start, leave, sides } = useDuelStore();
+  const { start, startByLink, resumeLast, leave, sides } = useDuelStore();
+  const [mode, setMode] = useState<'same' | 'link'>('same');
+  const [unfinished] = useState(() => unfinishedMatch() !== null);
+  const byLink = mode === 'link';
   const [names, setNames] = useState([sides[0].name, sides[1].name]);
   const [rounds, setRounds] = useState('3');
   const name = (i: number) => names[i].trim() || d.player(i + 1);
   return (
     <>
       <h2 className="text-xl font-bold">{d.title}</h2>
-      <p className="text-sm leading-relaxed text-slate-300">{d.intro}</p>
+      {unfinished && (
+        <button className={`${secondary} w-full text-amber-300`} onClick={resumeLast}>{d.resume}</button>
+      )}
+      <Segmented
+        options={[
+          { id: 'same', label: d.sameDevice },
+          { id: 'link', label: d.byLink },
+        ]}
+        value={mode}
+        onChange={setMode}
+      />
+      <p className="text-sm leading-relaxed text-slate-300">{byLink ? d.linkRules : d.intro}</p>
       <ul className="list-disc space-y-1 pl-5 text-[13px] leading-relaxed text-slate-400">
         {d.rules.map((rule) => <li key={rule}>{rule}</li>)}
       </ul>
-      <div className="grid grid-cols-2 gap-2">
-        {[0, 1].map((i) => (
+      <div className={`grid gap-2 ${byLink ? '' : 'grid-cols-2'}`}>
+        {(byLink ? [0] : [0, 1]).map((i) => (
           <input
             key={i}
             value={names[i]}
             maxLength={10}
-            placeholder={d.player(i + 1)}
-            aria-label={d.player(i + 1)}
+            placeholder={byLink ? d.yourName : d.player(i + 1)}
+            aria-label={byLink ? d.yourName : d.player(i + 1)}
             onChange={(e) => setNames(names.map((n, k) => (k === i ? e.target.value : n)))}
             className="h-11 min-w-0 rounded-lg bg-slate-800 px-3 text-base"
           />
@@ -65,7 +92,11 @@ const Setup: React.FC = () => {
       </Section>
       <div className="flex gap-2">
         <button className={secondary} onClick={leave}>{d.done}</button>
-        <button className={`${primary} flex-1`} onClick={() => start([name(0), name(1)], Number(rounds))}>
+        <button className={`${primary} flex-1`} onClick={() =>
+            byLink
+              ? startByLink(names[0].trim(), Number(rounds))
+              : start([name(0), name(1)], Number(rounds))
+          }>
           {d.start}
         </button>
       </div>
@@ -91,19 +122,127 @@ const Handoff: React.FC = () => {
   );
 };
 
+const BadLink: React.FC = () => {
+  const d = useText();
+  const dismiss = useDuelStore((s) => s.dismissBadLink);
+  return (
+    <div className="space-y-5 text-center" role="alert">
+      <Link2 className="mx-auto h-12 w-12 text-rose-300" aria-hidden />
+      <p className="text-sm leading-relaxed">{d.badLink}</p>
+      <button className={`${primary} w-full`} onClick={dismiss}>{d.ok}</button>
+    </div>
+  );
+};
+
+/** First thing after opening a link. */
+const Invite: React.FC = () => {
+  const d = useText();
+  const { link, sides, rounds, played, accept, leave } = useDuelStore();
+  const names = useSideNames();
+  const [name, setName] = useState('');
+  if (!link) return null;
+  const them = names[1 - link.me];
+  const first = played === 0;
+  const over = played >= rounds * 2;
+  return (
+    <div className="space-y-5 text-center">
+      <Link2 className="mx-auto h-12 w-12 text-amber-400" aria-hidden />
+      <h2 className="text-xl font-bold">{first ? d.invited(them) : over ? d.ended : d.answered(them)}</h2>
+      <p className="text-sm leading-relaxed text-slate-300">
+        {first ? d.invitedBody(rounds) : over ? d.endedBody : d.answeredBody}
+      </p>
+      {!sides[link.me].name && (
+        <input
+          value={name}
+          maxLength={10}
+          placeholder={d.yourName}
+          aria-label={d.yourName}
+          onChange={(e) => setName(e.target.value)}
+          className="h-11 w-full rounded-lg bg-slate-800 px-3 text-base"
+        />
+      )}
+      <button className={`${primary} w-full`} onClick={() => accept(name.trim())}>
+        {first ? d.accept : d.watch}
+      </button>
+      <button className="h-10 text-[13px] text-slate-400" onClick={leave}>{d.later}</button>
+    </div>
+  );
+};
+
+const ShareLink: React.FC<{ text: string }> = ({ text }) => {
+  const d = useText();
+  const url = useDuelStore((s) => s.url);
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const canShare = typeof navigator.share === 'function';
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <input
+        readOnly
+        value={url}
+        aria-label={d.linkLabel}
+        onFocus={(e) => e.target.select()}
+        className="h-11 w-full rounded-lg bg-slate-800 px-3 text-base text-slate-400"
+      />
+      <div className="flex gap-2">
+        {canShare && (
+          <button
+            className={`${primary} flex-1`}
+            // Closing the share sheet rejects; nothing to do then
+            onClick={() => void navigator.share({ text, url }).catch(() => undefined)}
+          >
+            <Send className="h-4 w-4" aria-hidden />
+            {d.send}
+          </button>
+        )}
+        <button className={`${canShare ? secondary : primary} flex-1`} onClick={copy}>
+          <Copy className="h-4 w-4" aria-hidden />
+          {copied ? d.copied : d.copy}
+        </button>
+      </div>
+      {copied === false && <p className="text-xs text-rose-300" role="alert">{d.copyFailed}</p>}
+    </div>
+  );
+};
+
+const Share: React.FC = () => {
+  const d = useText();
+  const { link, leave } = useDuelStore();
+  const names = useSideNames();
+  if (!link) return null;
+  return (
+    <div className="space-y-5 text-center">
+      <Send className="mx-auto h-12 w-12 text-amber-400" aria-hidden />
+      <h2 className="text-xl font-bold">{d.shareTitle(names[1 - link.me])}</h2>
+      <p className="text-sm leading-relaxed text-slate-300">{d.shareBody}</p>
+      <ShareLink text={d.shareText} />
+      <p className="text-xs text-slate-400">{d.shareOwn}</p>
+      <button className="h-10 text-[13px] text-slate-400" onClick={leave}>{d.later}</button>
+    </div>
+  );
+};
+
 const Final: React.FC = () => {
   const d = useText();
-  const { sides, rounds, start, leave } = useDuelStore();
+  const { sides, rounds, start, leave, link, open } = useDuelStore();
+  const names = useSideNames();
   const [a, b] = sides;
   return (
     <div className="space-y-5 text-center">
       <h2 className="text-2xl font-bold">
-        {a.score === b.score ? d.tie : d.wins(a.score > b.score ? a.name : b.name)}
+        {a.score === b.score ? d.tie : d.wins(names[a.score > b.score ? 0 : 1])}
       </h2>
       <div className="grid grid-cols-2 gap-3">
         {sides.map((s, i) => (
           <div key={i} className="rounded-xl bg-slate-900 p-4">
-            <div className="truncate text-sm text-slate-300">{s.name}</div>
+            <div className="truncate text-sm text-slate-300">{names[i]}</div>
             <div className="my-1 text-4xl font-bold tabular-nums text-amber-300">{s.score}</div>
             <div className="text-xs text-slate-400">
               {d.planning} {(s.expected / rounds).toFixed(2)}
@@ -111,9 +250,23 @@ const Final: React.FC = () => {
           </div>
         ))}
       </div>
+      {/* The first player defends last, so only they have seen the end */}
+      {link?.me === 0 && (
+        <div className="space-y-2">
+          <p className="text-sm text-slate-300">{d.resultTitle(names[1])}</p>
+          <ShareLink text={d.shareResult} />
+        </div>
+      )}
       <div className="flex gap-2">
         <button className={secondary} onClick={leave}>{d.done}</button>
-        <button className={`${primary} flex-1`} onClick={() => start([a.name, b.name], rounds)}>
+        <button
+          className={`${link ? secondary : primary} flex-1`}
+          onClick={() => {
+            if (!link) return start([a.name, b.name], rounds);
+            leave();
+            open();
+          }}
+        >
           {d.again}
         </button>
       </div>
@@ -124,7 +277,8 @@ const Final: React.FC = () => {
 /** What both sides planned and what it was worth, once the possession is over. */
 export const DuelResult: React.FC = () => {
   const d = useText();
-  const { phase, played, sides, expected } = useDuelStore();
+  const { phase, played, expected } = useDuelStore();
+  const names = useSideNames();
   const s = useSimStore(
     useShallow((st) => ({
       language: st.language,
@@ -138,9 +292,10 @@ export const DuelResult: React.FC = () => {
     }))
   );
   const t = TRANSLATIONS[s.language];
-  if (phase !== 'result') return null;
-  const defense = sides[1 - attackerIndex(played)].name;
-  const offense = sides[attackerIndex(played)].name;
+  if (phase !== 'result' && phase !== 'review') return null;
+  const attacker = attackerIndex(shownPossession({ phase, played }));
+  const defense = names[1 - attacker];
+  const offense = names[attacker];
   const position = (id?: string) => s.players.find((p) => p.id === id)?.position;
   const manToMan = s.scheme === 'man_to_man';
   const orders = ([['doubleId', d.double], ['denyId', d.deny], ['leaveId', d.leave]] as [keyof DefenseOrders, string][])
@@ -186,7 +341,7 @@ export const DuelResult: React.FC = () => {
 /** The match version of the play bar: the one thing to do next. */
 export const DuelBar: React.FC = () => {
   const d = useText();
-  const { phase, rounds, played, expected, submitOffense, submitDefense, replay, next } = useDuelStore();
+  const { phase, rounds, played, expected, link, submitOffense, submitDefense, replay, next } = useDuelStore();
   const [ballInside, setBallInside] = useState(false);
   const s = useSimStore(
     useShallow((st) => ({
@@ -217,7 +372,7 @@ export const DuelBar: React.FC = () => {
           {s.isPlaying ? d.stopTry : d.tryOut}
         </button>
       )}
-      {phase === 'result' && (
+      {(phase === 'result' || phase === 'review') && (
         <button className={secondary} onClick={replay}>
           <RotateCcw className="h-4 w-4" />
           {d.replay}
@@ -227,7 +382,7 @@ export const DuelBar: React.FC = () => {
         role={ballInside ? 'alert' : undefined}
         className={`line-clamp-3 min-w-0 flex-1 text-xs leading-4 ${ballInside && phase === 'offense' ? 'text-rose-300' : 'text-slate-300'}`}
       >
-        {phase === 'playing' && !note ? d.watching : note}
+        {(phase === 'playing' || phase === 'reviewing') && !note ? d.watching : note}
       </p>
       {phase === 'offense' && (
         <button className={primary} onClick={() => setBallInside(!submitOffense())}>{d.lockPlay}</button>
@@ -235,7 +390,13 @@ export const DuelBar: React.FC = () => {
       {phase === 'defense' && <button className={primary} onClick={submitDefense}>{d.go}</button>}
       {phase === 'result' && (
         <button className={primary} disabled={expected === null} onClick={next}>
-          {played + 1 >= rounds * 2 ? d.toFinal : d.next}
+          {played + 1 >= rounds * 2 ? d.toFinal : link ? d.attackNow : d.next}
+        </button>
+      )}
+      {phase === 'reviewing' && <button className={secondary} onClick={next}>{d.skip}</button>}
+      {phase === 'review' && (
+        <button className={primary} onClick={next}>
+          {played >= rounds * 2 ? d.toFinal : d.defendNow}
         </button>
       )}
     </footer>

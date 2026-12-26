@@ -3,11 +3,23 @@ import { archetypePatch } from '../data/archetypes';
 import { COURT_SPECS } from '../data/courtSpecs';
 import { PLAY_PRESETS } from '../data/playPresets';
 import { ballStartsOutside, expectedPoints, Matchup, placeDefenders } from '../engine/duel';
+import {
+  decodeLink,
+  encodeLink,
+  packDefense,
+  PackedDefense,
+  PackedOffense,
+  packOffense,
+  PastPossession,
+  SQUAD,
+  unpackMatchup,
+  unpackOffense,
+} from '../engine/duelLink';
 import { ArchetypeId, PlayerConfig } from '../types/basketball';
 import { useSimStore } from './useSimStore';
 
 /**
- * A two-player match on one device. The possession being planned lives in the sim store, so
+ * A two-player match, on one device or by sending links back and forth. The possession being planned lives in the sim store, so
  * the normal editor works on it; this store holds whose turn it is, the score, and what each
  * side planned last time.
  */
@@ -19,6 +31,11 @@ export type DuelPhase =
   | 'defense' // sees formation and types, never the play
   | 'playing'
   | 'result'
+  // By link only:
+  | 'share' // the attack is ready to send
+  | 'invite' // just opened a link
+  | 'reviewing' // watching how the other side defended your last attack
+  | 'review'
   | 'over';
 
 type SimState = ReturnType<typeof useSimStore.getState>;
@@ -39,6 +56,26 @@ export interface Side {
   defense?: DefensePlan;
 }
 
+/** Kept on this device, so a closed page can pick up again and a possession counts once. */
+interface MatchRecord {
+  phase: 'offense' | 'share' | 'playing' | 'over';
+  link: LinkMatch;
+  rounds: number;
+  played: number;
+  sides: [Side, Side];
+}
+
+interface LinkMatch {
+  id: string;
+  /** Which side this device plays */
+  me: 0 | 1;
+  /** Decided when the attack is locked, so reopening a link cannot change the luck */
+  seed: number;
+  attack: PackedOffense | null;
+  defense: PackedDefense | null;
+  last: PastPossession | null;
+}
+
 interface DuelStore {
   phase: DuelPhase | null;
   rounds: number;
@@ -47,12 +84,26 @@ interface DuelStore {
   sides: [Side, Side];
   /** Average points for the possession just played; null while it is being worked out */
   expected: number | null;
+  /** Points on the possession just played */
+  points: number;
   seed: number;
   saved: SavedPractice | null;
+  link: LinkMatch | null;
+  /** The link to send, in the share and final phases */
+  url: string;
+  badLink: boolean;
 
   open: () => void;
   leave: () => void;
   start: (names: [string, string], rounds: number) => void;
+  /** Starts a match by link; the other side fills in their own name */
+  startByLink: (name: string, rounds: number) => void;
+  /** Opens a link's code; also picks up a match already under way on this device */
+  openLink: (code: string) => void;
+  /** Goes on from an opened link; the name is only used the first time */
+  accept: (name: string) => void;
+  resumeLast: () => void;
+  dismissBadLink: () => void;
   /** Moves on from a cover screen */
   reveal: () => void;
   loadPlay: (presetId: string) => void;
@@ -61,6 +112,7 @@ interface DuelStore {
   submitOffense: () => boolean;
   submitDefense: () => void;
   replay: () => void;
+  saveDraft: () => void;
   finished: () => void;
   next: () => void;
 }
@@ -76,9 +128,6 @@ const DEFAULT_TYPES: Partial<Record<string, ArchetypeId>> = {
   d2: 'lockdown',
   d5: 'rim_protector',
 };
-
-/** Both sides use the same squad: fixed bodies and skills by position, plus one of each type. */
-const SQUAD = PLAY_PRESETS.find((p) => p.id === 'blank_sandbox')!.players;
 
 export const attackerIndex = (played: number) => (played % 2) as 0 | 1;
 
@@ -122,29 +171,146 @@ const currentMatchup = (): Matchup => {
   return { players, steps, ballHolderId, court, defenseScheme, screenDefense, defenseOrders };
 };
 
+const PREFIX = 'courtcraft-match-';
+const LAST = 'courtcraft-last-match';
+const KEEP = 10;
+
+function saveRecord(record: MatchRecord) {
+  try {
+    const key = PREFIX + record.link.id;
+    const recent = [key, ...recentKeys().filter((k) => k !== key)];
+    localStorage.setItem(key, JSON.stringify(record));
+    recent.slice(KEEP).forEach((k) => localStorage.removeItem(k));
+    localStorage.setItem(LAST, JSON.stringify(recent.slice(0, KEEP)));
+  } catch {
+    // Without storage the match still works, but not across reloads
+  }
+}
+
+function recentKeys(): string[] {
+  try {
+    const keys = JSON.parse(localStorage.getItem(LAST) ?? '[]');
+    return Array.isArray(keys) ? keys : [];
+  } catch {
+    return [];
+  }
+}
+
+function readRecord(key: string | undefined): MatchRecord | null {
+  try {
+    return JSON.parse(localStorage.getItem(key ?? '') ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+/** The latest match by link that is still going on this device. */
+export function unfinishedMatch(): MatchRecord | null {
+  const record = readRecord(recentKeys()[0]);
+  return record && record.phase !== 'over' ? record : null;
+}
+
+const LINK_MARK = '#m=';
+/** The match code in the page's address, if there is one. */
+export const linkCode = () =>
+  typeof location !== 'undefined' && location.hash.startsWith(LINK_MARK)
+    ? location.hash.slice(LINK_MARK.length)
+    : null;
+
+/** Keeps the address in step, so reloading the page returns to the match. */
+function setAddress(url: string) {
+  if (typeof history !== 'undefined') history.replaceState(null, '', url);
+}
+const pageUrl = () =>
+  typeof location === 'undefined' ? '' : location.origin + location.pathname + location.search;
+
+const newSeed = () => Math.floor(Math.random() * 0xffffffff);
+
+/** Which possession is on screen: a review looks back at the one before. */
+export const shownPossession = (s: Pick<DuelStore, 'phase' | 'played'>) =>
+  s.phase === 'reviewing' || s.phase === 'review' || s.phase === 'invite' ? s.played - 1 : s.played;
+
 export const useDuelStore = create<DuelStore>((set, get) => {
   const updateSide = (index: number, patch: Partial<Side>) => {
     const sides = get().sides.map((s, i) => (i === index ? { ...s, ...patch } : s)) as [Side, Side];
     set({ sides });
   };
 
-  return {
-    phase: null,
-    rounds: 3,
-    played: 0,
-    sides: [
-      { name: '', score: 0, expected: 0 },
-      { name: '', score: 0, expected: 0 },
-    ],
-    expected: null,
-    seed: 1,
-    saved: null,
+  const startOffense = () => {
+    const { sides, played } = get();
+    const attacker = attackerIndex(played);
+      // Start from last time's play, against a plain defense for trying things out
+      const plan = sides[attacker].offense ?? presetPlan('blank_sandbox', DEFAULT_TYPES);
+      load(
+        {
+          ...plan,
+          players: placeDefenders(
+            plan.players.map((p) => (p.team === 'defense' ? { ...p, archetype: undefined } : p)),
+            sim().court
+          ),
+          defenseScheme: 'man_to_man',
+          screenDefense: 'fight_over',
+          defenseOrders: {},
+          panelTab: 'player',
+        },
+        plan.ballHolderId
+      );
+    set({ phase: 'offense' });
+  };
 
-    open: () => {
-      const s = sim();
-      s.pause();
+  const startDefense = () => {
+    const { sides, played, link } = get();
+    const attacker = attackerIndex(played);
+    if (link?.attack) load(unpackOffense(link.attack), null);
+      const last = sides[1 - attacker].defense;
+      const squad = sim().players.map((p) => {
+        if (p.team === 'offense') return p;
+        const before = last?.players.find((q) => q.id === p.id);
+        return {
+          ...p,
+          defendTargetId: before?.defendTargetId ?? p.defendTargetId,
+          archetype: before ? before.archetype : DEFAULT_TYPES[p.id],
+        };
+      });
+      load(
+        {
+          players: placeDefenders(squad, sim().court),
+          defenseScheme: last?.defenseScheme ?? 'man_to_man',
+          screenDefense: last?.screenDefense ?? 'fight_over',
+          defenseOrders: last?.defenseOrders ?? {},
+          panelTab: 'defense',
+        },
+        null
+      );
+    set({ phase: 'defense' });
+  };
+
+  /** Runs a possession from its packed plans, exactly as the other device does. */
+  const playPacked = (offense: PackedOffense, defense: PackedDefense, seed: number) => {
+    load(unpackMatchup(offense, defense, sim().court), null);
+    sim().resetSim(true, seed);
+    sim().play();
+  };
+
+  const linkUrl = () => {
+    const { link, rounds, played, sides } = get();
+    if (!link) return '';
+    const { id, last, attack, seed } = link;
+    const lang = sim().language;
+    return `${pageUrl()}#m=${encodeLink({ id, lang, rounds, played, sides, last, attack, seed })}`;
+  };
+
+  const save = (phase: MatchRecord['phase']) => {
+    const { link, rounds, played, sides } = get();
+    if (link) saveRecord({ phase, link, rounds, played, sides });
+  };
+
+  /** Puts practice aside and applies match settings. */
+  const enter = () => {
+    const s = sim();
+    s.pause();
+    if (!get().saved) {
       set({
-        phase: 'setup',
         saved: {
           players: s.players,
           steps: s.steps,
@@ -160,25 +326,69 @@ export const useDuelStore = create<DuelStore>((set, get) => {
           playbackSpeed: s.playbackSpeed,
         },
       });
+    }
+  };
+  const matchSettings = () =>
+    useSimStore.setState({
+      court: COURT_SPECS.FIBA,
+      unit: 'm',
+      simMode: 'script_then_react',
+      playbackSpeed: 1,
+    });
+
+  const showShare = (phase: 'share' | 'over') => {
+    const url = linkUrl();
+    if (url) setAddress(url);
+    set({ phase, url });
+  };
+
+  const resume = (record: MatchRecord) => {
+    enter();
+    matchSettings();
+    const { phase, link, rounds, played, sides } = record;
+    set({ link, rounds, played, sides, expected: null, url: '' });
+    if (phase === 'offense') startOffense();
+    else if (phase === 'playing' && link.attack && link.defense) {
+      set({ phase: 'playing', seed: link.seed });
+      playPacked(link.attack, link.defense, link.seed);
+    } else showShare(phase === 'over' ? 'over' : 'share');
+  };
+
+  return {
+    phase: null,
+    rounds: 3,
+    played: 0,
+    sides: [
+      { name: '', score: 0, expected: 0 },
+      { name: '', score: 0, expected: 0 },
+    ],
+    expected: null,
+    points: 0,
+    seed: 1,
+    saved: null,
+    link: null,
+    url: '',
+    badLink: false,
+
+    open: () => {
+      enter();
+      set({ phase: 'setup', link: null });
     },
 
     leave: () => {
-      const { saved } = get();
+      const { saved, link, phase } = get();
+      if (phase === 'offense') get().saveDraft();
+      if (link || linkCode()) setAddress(pageUrl());
       if (saved) {
         load(saved, saved.ballHolderId);
         useSimStore.setState({ match: false, panelTab: 'player' });
         sim().selectStep(saved.activeStepIndex);
       }
-      set({ phase: null, saved: null });
+      set({ phase: null, saved: null, link: null, url: '' });
     },
 
     start: (names, rounds) => {
-      useSimStore.setState({
-        court: COURT_SPECS.FIBA,
-        unit: 'm',
-        simMode: 'script_then_react',
-        playbackSpeed: 1,
-      });
+      matchSettings();
       set({
         phase: 'handoff_offense',
         rounds,
@@ -190,50 +400,83 @@ export const useDuelStore = create<DuelStore>((set, get) => {
       });
     },
 
-    reveal: () => {
-      const { phase, sides, played } = get();
-      const attacker = attackerIndex(played);
-      if (phase === 'handoff_offense') {
-        // Start from last time's play, against a plain defense for trying things out
-        const plan = sides[attacker].offense ?? presetPlan('blank_sandbox', DEFAULT_TYPES);
-        load(
-          {
-            ...plan,
-            players: placeDefenders(
-              plan.players.map((p) => (p.team === 'defense' ? { ...p, archetype: undefined } : p)),
-              sim().court
-            ),
-            defenseScheme: 'man_to_man',
-            screenDefense: 'fight_over',
-            defenseOrders: {},
-            panelTab: 'player',
-          },
-          plan.ballHolderId
-        );
-        set({ phase: 'offense' });
-      } else if (phase === 'handoff_defense') {
-        const last = sides[1 - attacker].defense;
-        const squad = sim().players.map((p) => {
-          if (p.team === 'offense') return p;
-          const before = last?.players.find((q) => q.id === p.id);
-          return {
-            ...p,
-            defendTargetId: before?.defendTargetId ?? p.defendTargetId,
-            archetype: before ? before.archetype : DEFAULT_TYPES[p.id],
-          };
-        });
-        load(
-          {
-            players: placeDefenders(squad, sim().court),
-            defenseScheme: last?.defenseScheme ?? 'man_to_man',
-            screenDefense: last?.screenDefense ?? 'fight_over',
-            defenseOrders: last?.defenseOrders ?? {},
-            panelTab: 'defense',
-          },
-          null
-        );
-        set({ phase: 'defense' });
+    startByLink: (name, rounds) => {
+      matchSettings();
+      const id = Array.from({ length: 10 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+      set({
+        rounds,
+        played: 0,
+        sides: [
+          { name, score: 0, expected: 0 },
+          { name: '', score: 0, expected: 0 },
+        ],
+        link: { id, me: 0, seed: 0, attack: null, defense: null, last: null },
+      });
+      startOffense();
+      save('offense');
+    },
+
+    openLink: (code) => {
+      const incoming = decodeLink(code);
+      if (!incoming) {
+        if (get().phase === null) setAddress(pageUrl());
+        set({ badLink: true });
+        return;
       }
+      const { id, rounds, played, last, attack, seed } = incoming;
+      const known = readRecord(PREFIX + id);
+      // Already sent, played or moved past this one here: go on from there
+      if (known && known.played >= played) {
+        resume(known);
+        return;
+      }
+      enter();
+      matchSettings();
+      let saidLanguage = true;
+      try {
+        saidLanguage = !!localStorage.getItem('courtcraft-lang');
+      } catch {
+        // ignore
+      }
+      if (!saidLanguage) sim().setLanguage(incoming.lang);
+      const me = (1 - attackerIndex(played)) as 0 | 1;
+      const sides = incoming.sides.map((side, i) =>
+        // Remember what you planned last time
+        i === me && known ? { ...side, offense: known.sides[i].offense, defense: known.sides[i].defense } : side
+      ) as [Side, Side];
+      set({
+        phase: 'invite',
+        rounds,
+        played,
+        sides,
+        expected: null,
+        url: '',
+        link: { id, me, seed, attack, defense: null, last },
+      });
+    },
+
+    accept: (name) => {
+      const { link, sides } = get();
+      if (!link) return;
+      if (!sides[link.me].name) updateSide(link.me, { name });
+      if (link.last) {
+        const { offense, defense, seed, expected } = link.last;
+        set({ phase: 'reviewing', seed, expected });
+        playPacked(offense, defense, seed);
+      } else startDefense();
+    },
+
+    resumeLast: () => {
+      const record = unfinishedMatch();
+      if (record) resume(record);
+    },
+
+    dismissBadLink: () => set({ badLink: false }),
+
+    reveal: () => {
+      const { phase } = get();
+      if (phase === 'handoff_offense') startOffense();
+      else if (phase === 'handoff_defense') startDefense();
     },
 
     loadPlay: (presetId) => {
@@ -258,7 +501,13 @@ export const useDuelStore = create<DuelStore>((set, get) => {
         offense: { players, steps, ballHolderId, activePresetId },
       });
       sim().resetSim(true);
-      set({ phase: 'handoff_defense' });
+      const { link } = get();
+      if (link) {
+        const attack = packOffense({ players, steps, ballHolderId, activePresetId });
+        set({ link: { ...link, attack, defense: null, seed: newSeed() } });
+        save('share');
+        showShare('share');
+      } else set({ phase: 'handoff_defense' });
       return true;
     },
 
@@ -267,10 +516,26 @@ export const useDuelStore = create<DuelStore>((set, get) => {
       updateSide(1 - attackerIndex(get().played), {
         defense: { players, defenseScheme, screenDefense, defenseOrders },
       });
-      set({ phase: 'playing', seed: Math.floor(Math.random() * 1e9), expected: null });
+      const { link } = get();
+      if (link?.attack) {
+        const defense = packDefense(sim());
+        set({ phase: 'playing', seed: link.seed, expected: null, link: { ...link, defense } });
+        save('playing');
+        playPacked(link.attack, defense, link.seed);
+        return;
+      }
+      set({ phase: 'playing', seed: newSeed(), expected: null });
       useSimStore.setState({ selectedPlayerId: null });
       sim().resetSim(true, get().seed);
       sim().play();
+    },
+
+    saveDraft: () => {
+      const { link, phase, played } = get();
+      if (!link || phase !== 'offense') return;
+      const { players, steps, ballHolderId, activePresetId } = sim();
+      updateSide(attackerIndex(played), { offense: { players, steps, ballHolderId, activePresetId } });
+      save('offense');
     },
 
     replay: () => {
@@ -279,33 +544,70 @@ export const useDuelStore = create<DuelStore>((set, get) => {
     },
 
     finished: () => {
+      if (get().phase === 'reviewing') set({ phase: 'review' });
       if (get().phase !== 'playing') return;
       const { scoreResult } = sim().world;
-      const { played, sides } = get();
+      const { played, sides, seed } = get();
       const attacker = attackerIndex(played);
       const points = scoreResult?.made ? scoreResult.points : 0;
       updateSide(attacker, { score: sides[attacker].score + points });
-      set({ phase: 'result' });
+      set({ phase: 'result', points });
       void expectedPoints(currentMatchup(), RUNS).then((expected) => {
         const now = get();
-        if (now.phase !== 'result' || now.played !== played) return;
+        if (now.phase !== 'result' || now.played !== played || now.seed !== seed) return;
         updateSide(attacker, { expected: now.sides[attacker].expected + expected });
         set({ expected });
       });
     },
 
     next: () => {
-      if (get().expected === null) return;
+      const { phase, expected, link, sides, rounds, seed } = get();
+      if (expected === null) return;
       sim().pause();
+      const over = (played: number) => played >= rounds * 2;
+      if (phase === 'reviewing' || phase === 'review') {
+        if (over(get().played)) {
+          save('over');
+          showShare('over');
+        } else startDefense();
+        return;
+      }
       const played = get().played + 1;
-      set({ played, phase: played >= get().rounds * 2 ? 'over' : 'handoff_offense' });
+      if (!link) {
+        set({ played, phase: over(played) ? 'over' : 'handoff_offense' });
+        return;
+      }
+      if (!link.attack || !link.defense) return;
+      // The other side has not seen this possession yet: it travels with the next link
+      const last = {
+        offense: link.attack,
+        defense: link.defense,
+        seed,
+        points: get().points,
+        expected,
+      };
+      set({ played, sides, link: { ...link, last, attack: null, defense: null } });
+      if (over(played)) {
+        save('over');
+        showShare('over');
+      } else {
+        startOffense();
+        save('offense');
+      }
     },
   };
 });
 
 // The possession ends inside the sim store; pick that up here
-useSimStore.subscribe((s) => {
-  if (s.world.phase === 'finished' && useDuelStore.getState().phase === 'playing') {
+let draftTimer: ReturnType<typeof setTimeout> | undefined;
+useSimStore.subscribe((s, before) => {
+  // A play being drawn survives the page closing
+  const duel = useDuelStore.getState();
+  if (duel.link && duel.phase === 'offense' && (s.steps !== before.steps || s.players !== before.players || s.ballHolderId !== before.ballHolderId)) {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => useDuelStore.getState().saveDraft(), 300);
+  }
+  if (s.world.phase === 'finished' && ['playing', 'reviewing'].includes(duel.phase ?? '')) {
     useDuelStore.getState().finished();
   }
 });

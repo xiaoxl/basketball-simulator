@@ -13,15 +13,15 @@ export function scale(v: Vec2, s: number): Vec2 {
 }
 
 export function len(v: Vec2): number {
-  return Math.hypot(v.x, v.y);
+  return hypot(v.x, v.y);
 }
 
 export function dist(a: Vec2, b: Vec2): number {
-  return Math.hypot(a.x - b.x, a.y - b.y);
+  return hypot(a.x - b.x, a.y - b.y);
 }
 
 export function normalize(v: Vec2): Vec2 {
-  const l = Math.hypot(v.x, v.y);
+  const l = hypot(v.x, v.y);
   if (l < 1e-6) return { x: 0, y: 0 };
   return { x: v.x / l, y: v.y / l };
 }
@@ -81,6 +81,14 @@ export function smoothRoute(raw: Vec2[], minSpacing = 0.35): Vec2[] {
   }
   smoothed.push(filtered[filtered.length - 1]);
   return smoothed;
+}
+
+/**
+ * Same result in every browser, unlike Math.hypot, whose last digit varies. Two phones have to
+ * play out a shared possession identically.
+ */
+export function hypot(x: number, y: number): number {
+  return Math.sqrt(x * x + y * y);
 }
 
 /** Small seeded random generator (mulberry32) for repeatable simulations. */

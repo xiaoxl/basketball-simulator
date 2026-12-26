@@ -5,12 +5,23 @@ import { EditDock } from './components/EditDock';
 import { Panel } from './components/panel/Panel';
 import { PlayBar } from './components/PlayBar';
 import { DuelBar, DuelResult, DuelScreens } from './components/Duel';
-import { useDuelStore } from './store/useDuelStore';
+import { linkCode, useDuelStore } from './store/useDuelStore';
 import { useSimStore } from './store/useSimStore';
 
 export const App: React.FC = () => {
   const duelPhase = useDuelStore((s) => s.phase);
   const editing = duelPhase === null || duelPhase === 'offense';
+
+  // A match link opens straight into the match, also when pasted into an open page
+  useEffect(() => {
+    const openLink = () => {
+      const code = linkCode();
+      if (code) useDuelStore.getState().openLink(code);
+    };
+    openLink();
+    window.addEventListener('hashchange', openLink);
+    return () => window.removeEventListener('hashchange', openLink);
+  }, []);
 
   // Spacebar to toggle Play/Pause, R to Reset
   useEffect(() => {

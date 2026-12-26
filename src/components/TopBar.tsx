@@ -4,7 +4,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { PLAY_PRESETS } from '../data/playPresets';
 import { TRANSLATIONS } from '../i18n/translations';
 import { DUEL_TEXT } from '../i18n/duelText';
-import { useDuelStore } from '../store/useDuelStore';
+import { attackerIndex, shownPossession, useDuelStore } from '../store/useDuelStore';
+import { useSideNames } from './Duel';
 import { useSimStore } from '../store/useSimStore';
 
 export const TopBar: React.FC = () => {
@@ -20,6 +21,12 @@ export const TopBar: React.FC = () => {
   const duel = useDuelStore();
   const d = DUEL_TEXT[language];
   const inDuel = duel.phase !== null;
+  const names = useSideNames();
+  const shown = shownPossession(duel);
+  // While a possession is being shown back, its points would give away the ending
+  const score = (i: 0 | 1) =>
+    duel.sides[i].score -
+    (duel.phase === 'reviewing' && attackerIndex(shown) === i ? (duel.link?.last?.points ?? 0) : 0);
 
   return (
     <header className="area-header flex h-12 items-center gap-3 border-b border-slate-800 px-3">
@@ -27,13 +34,13 @@ export const TopBar: React.FC = () => {
       <h1 className="hidden text-sm font-bold desk:block">CourtCraft</h1>
       {inDuel && (
         <span className="min-w-0 truncate text-[13px] font-semibold">
-          {duel.sides[0].name}{' '}
+          {names[0]}{' '}
           <b className="text-amber-300 tabular-nums">
-            {duel.sides[0].score}:{duel.sides[1].score}
+            {score(0)}:{score(1)}
           </b>{' '}
-          {duel.sides[1].name}
+          {names[1]}
           <span className="ml-2 text-xs font-normal text-slate-400">
-            {d.possession(Math.min(duel.played + 1, duel.rounds * 2), duel.rounds * 2)}
+            {d.possession(Math.min(shown + 1, duel.rounds * 2), duel.rounds * 2)}
           </span>
         </span>
       )}
@@ -51,7 +58,7 @@ export const TopBar: React.FC = () => {
       </select>}
       {inDuel ? (
         <button
-          onClick={() => (duel.phase === 'over' || window.confirm(d.exitConfirm)) && duel.leave()}
+          onClick={() => (duel.phase === 'over' || window.confirm(duel.link ? d.exitConfirmLink : d.exitConfirm)) && duel.leave()}
           aria-label={d.exit}
           title={d.exit}
           className="ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800"

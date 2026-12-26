@@ -1,3 +1,4 @@
+import { hypot } from '../engine/math';
 import { CourtSpec, CourtStandardId, Vec2 } from '../types/basketball';
 
 export const COURT_SPECS: Record<Exclude<CourtStandardId, 'CUSTOM'>, CourtSpec> = {
@@ -126,7 +127,7 @@ export function isThreePointer(pos: Vec2, court: CourtSpec): boolean {
   const hoop = getHoopPos(court);
   const dx = pos.x - hoop.x;
   const dy = pos.y - hoop.y;
-  const dist = Math.hypot(dx, dy);
+  const dist = hypot(dx, dy);
 
   if (court.threePointCornerX !== null) {
     const joinY = getThreePointCornerJoinY(court);

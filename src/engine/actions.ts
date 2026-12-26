@@ -1,6 +1,6 @@
 import { clampToCourt, getHoopPos } from '../data/courtSpecs';
 import { CourtSpec, PlayerRuntime, PlayerTraits, SimEvent, SimWorld, Vec2 } from '../types/basketball';
-import { add, dist, normalize, pointToSegmentDist, scale, sub } from './math';
+import { hypot, add, dist, normalize, pointToSegmentDist, scale, sub } from './math';
 import { evaluatePassRisk, RIM_RANGE, ShotLook } from './traits';
 
 export function pushEvent(
@@ -50,11 +50,11 @@ export function steerToward(
   const d = dist(p.pos, target);
   const wanted = scale(normalize(sub(target, p.pos)), d < 0.08 ? 0 : Math.min(maxSpeed, d * 4));
   const change = sub(wanted, p.vel);
-  const size = Math.hypot(change.x, change.y);
+  const size = hypot(change.x, change.y);
   const limit = accel * dt;
   p.vel = size <= limit ? wanted : add(p.vel, scale(change, limit / size));
   p.pos = clampToCourt(add(p.pos, scale(p.vel, dt)), court);
-  if (Math.hypot(p.vel.x, p.vel.y) > 0.4) {
+  if (hypot(p.vel.x, p.vel.y) > 0.4) {
     p.facing = Math.atan2(p.vel.y, p.vel.x);
   }
   return dist(p.pos, target);
